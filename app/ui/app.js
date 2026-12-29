@@ -482,7 +482,7 @@ function drawPanel() {
     h('div.bar', {}, ...[['files', 'files', '파일'], ['search', 'search', '검색'], ['changes', 'branch', '변경', list.length || ''], ['sessions', 'history', '기록']].map(([k, i, t, n]) =>
       h(`button.seg${v === k ? '.on' : ''}`, { title: { search: `파일 내용 검색 (${keyName('F')})`, sessions: '에이전트 세션 기록' }[k] || t, onclick: () => { pick(k)(); if (k === 'sessions') loadSessions(); if (k === 'search') $('panel-head').querySelector('.find').focus(); } }, icon(i), h('span.t', {}, t), n && h('span', {}, String(n)))),
     h('span.fill'), !old && iconButton('refresh', '새로 고침', () => (find ? searchText(F.text, 0) : readPanel(true)))),
-    ...(old ? historyHead() : find ? searchHead() : v === 'files' ? [treeHead(x)] : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, c?.branch || ''), c && h('button.seg', { title: `Git 그래프 (${keyName('Y')})`, onclick: openGraph }, icon('graph'), '그래프'),
+    ...(old ? historyHead() : find ? searchHead() : v === 'files' ? [treeHead(x)] : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, c?.branch || ''), c && h('button.seg', { title: `Git 그래프 (${keyName('Y')})`, onclick: () => openGraph() }, icon('graph'), '그래프'),
       list.length > 0 && [h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`), h('button.seg', { onclick: () => openDiff() }, '모두 보기')])]),
   ]);
   if (typing && !typing.isConnected) { const f = $('panel-head').querySelector('.find'); f?.focus(); f?.setSelectionRange(...caret); }
@@ -808,7 +808,7 @@ function spaceMenu(e, id) {
   menu(e, [
     ['Claude 탭 열기', () => { selectSpace(id); openTab('claude'); }], ['터미널 탭 열기', () => { selectSpace(id); openTab('shell'); }], '-',
     ['이름 바꾸기', () => editSpace(id, 'title')], ['메모', () => editSpace(id, 'memo'), keyName('M')],
-    ['PR 확인', () => showPr(id), keyName('R')],
+    ['Git 그래프', () => openGraph(id), keyName('Y')], ['PR 확인', () => showPr(id), keyName('R')],
     x.pr && ['PR을 브라우저에서 열기', () => openWeb(x.pr.url)],
     ['폴더 열기', () => invoke('open_outside', { target: x.path, reveal: false }).catch(fail)], ['경로 복사', () => copyText(x.path)],
     '-', x.linked ? ['worktree 삭제', () => removeWorktree(id), '', true]
@@ -921,7 +921,7 @@ const KEYS = [
   ['D', '변경 내용 (diff)', () => openDiff()], ['H', '에이전트 세션 기록', () => { st.view = 'sessions'; store('view', st.view); if (!st.panelOpen) togglePanel(); refresh(); loadSessions(); $('panel-head').querySelector('.find')?.focus(); }], ['O', '대시보드', toggleBoard], ['I', '받은 메시지', inbox],
   ['M', '메모', () => st.space && editSpace(st.space, 'memo')], ['P', '파일 빨리 열기', quickOpen], ['F', '파일 내용 검색', openSearch],
   ['G', '작업 (GitHub 이슈와 PR)', toggleTasks], ['R', 'PR 확인', () => st.space && showPr(st.space)],
-  ['S', '터미널에서 찾기 (파일을 보고 있으면 파일에서)', findHere], ['Y', 'Git 그래프', openGraph],
+  ['S', '터미널에서 찾기 (파일을 보고 있으면 파일에서)', findHere], ['Y', 'Git 그래프', () => openGraph()],
 ];
 function help() {
   dialog('단축키', h('div.keys', {}, [...KEYS.map(k => [keyName(k[0]), k[1]]), [`${keyName('↑ ↓')}`, 'worktree 전환'], [keyName('1-9'), 'worktree 바로 가기'],

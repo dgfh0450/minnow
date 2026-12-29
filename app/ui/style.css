@@ -1,7 +1,7 @@
 /* 색은 Orca 어두운 테마를 따른다. */
 :root {
   --side: #2a2a2a; --card: #404040; --hover: #353535; --bg: #0a0a0a; --panel: #171717; --term: #282c34;
-  --text: #f0f0f0; --muted: #a0a0a0; --line: rgb(255 255 255 / .08); --field: #333;
+  --text: #f0f0f0; --muted: #a0a0a0; --icon: #c8c8c8; --line: rgb(255 255 255 / .08); --field: #333;
   --claude: #d97757; --work: #eab308; --ok: #4ade80; --alert: #ff7b72; --info: #7dcfff;
   --added: #81b88b; --modified: #e2c08d; --deleted: #e5705c; --untracked: #73c991;
   --side-w: 280px; --panel-w: 340px; --aux-h: 240px;
@@ -13,7 +13,7 @@ html, body { height: 100%; overflow: hidden; background: var(--side); color: var
   font: 13px/1.45 "Geist", "Pretendard", "Segoe UI", -apple-system, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; user-select: none; }
 button { all: unset; box-sizing: border-box; cursor: default; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 1px solid #7a9fd4; outline-offset: -1px; }
-svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #555; border: 3px solid transparent; background-clip: content-box; border-radius: 5px; }
 ::-webkit-scrollbar-corner { background: transparent; }
@@ -30,10 +30,10 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 .mac #head-left { padding-left: 78px; }
 .mac .no-side #tabs { padding-left: 72px; }
 
-.icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted); position: relative; flex: none; }
+.icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--icon); position: relative; flex: none; }
 .icon:hover, .icon.on { background: rgb(255 255 255 / .1); color: var(--text); }
 .icon.small { width: 20px; height: 20px; border-radius: 4px; }
-.icon.small svg { width: 13px; height: 13px; }
+.icon.small svg { width: 14px; height: 14px; }
 .icon .count { position: absolute; top: -1px; right: -1px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--alert); color: #111; font-size: 10px; line-height: 14px; text-align: center; font-weight: 700; }
 
 #rail { grid-area: 2 / 1 / 3 / 2; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 0; border-right: 1px solid var(--line); }
@@ -85,6 +85,7 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 .agent .ago { flex: none; min-width: 26px; text-align: right; font-size: 11px; }
 .card .agents { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; }
 .card .shells { display: flex; align-items: center; gap: 6px; margin-top: 3px; color: var(--muted); font-size: 11px; } .shells svg { width: 13px; height: 13px; }
+.card .facts .icon { margin: -3px -2px -3px 0; }
 .card .memo { margin-top: 3px; color: var(--info); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; color: var(--muted); } .pr svg { width: 12px; height: 12px; }
 .pr.OPEN, .result .OPEN { color: #57ab5a; } .pr.MERGED, .result .MERGED { color: #986ee2; } .pr.CLOSED, .result .CLOSED { color: #e5534b; }
@@ -190,7 +191,7 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 #window-buttons button.icon { width: 30px; height: 26px; margin: 3px 4px; }
 #window-buttons button:hover { background: rgb(255 255 255 / .1); }
 #window-buttons button.close:hover { background: #c42b1c; }
-#window-buttons svg { width: 14px; height: 14px; stroke-width: 1.4; }
+#window-buttons svg { width: 14px; height: 14px; stroke-width: 1.9; }
 
 #status { grid-area: 3 / 1 / 4 / 7; display: flex; align-items: center; gap: 14px; padding: 0 12px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); overflow: hidden; white-space: nowrap; }
 #status .fill { flex: 1; overflow: hidden; text-overflow: ellipsis; }

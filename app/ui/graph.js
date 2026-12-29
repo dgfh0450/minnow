@@ -4,15 +4,17 @@ const ROW = 24, LANE = 12, PAGE = 200;
 const LANES = ['#ffb000', '#dc267f', '#40b0a6', '#b66dff', '#ce9178', '#8bc34a'], HEAD_LANE = '#3794ff';
 const refKind = n => (n.startsWith('refs/heads/') ? 'head' : n.startsWith('refs/tags/') ? 'tag' : 'remote');
 const refName = n => n.replace(/^refs\/(heads|tags|remotes)\//, '');
-const pickOf = root => { const p = load('graph', {})[root]; return p === 'all' || Array.isArray(p) ? p : 'head'; };
+/** 보기는 worktree마다 따로 기억한다. */
+const pickOf = path => { const p = load('graph', {})[path]; return p === 'all' || Array.isArray(p) ? p : 'head'; };
 
-function openGraph() {
+function openGraph(id) {
+  if (id) selectSpace(id);
   const x = space();
   if (!x?.path) return;
   const old = docsOf(st.space).find(d => d.kind === 'graph');
   if (old) return selectTab(old.id);
   const d = { id: 'graph', kind: 'graph', title: 'Git 그래프', pinned: true, notes: new Map(), cwd: x.path, root: projectKey(x),
-    pick: pickOf(projectKey(x)), commits: [], rows: [], refs: [], details: new Map(), sel: null, no: 0, at: 0, drawn: 0, wide: 1 };
+    pick: pickOf(x.path), commits: [], rows: [], refs: [], details: new Map(), sel: null, no: 0, at: 0, drawn: 0, wide: 1 };
   openDoc(d);
   loadGraph(d);
 }
@@ -147,7 +149,7 @@ async function openCommitDiff(d, c, file) {
 
 function setPick(d, pick) {
   if (Array.isArray(pick) && !pick.length) pick = 'head';
-  store('graph', { ...load('graph', {}), [d.root]: pick });
+  store('graph', { ...load('graph', {}), [d.cwd]: pick });
   Object.assign(d, { pick, commits: [], sel: null });
   loadGraph(d);
 }
