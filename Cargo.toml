@@ -1,6 +1,6 @@
 [package]
 name = "minnow"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 description = "Claude Code 여러 개를 데몬에서 돌리는 가벼운 작업 환경"
@@ -22,7 +22,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_UI_Shell"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

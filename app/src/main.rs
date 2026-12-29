@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{connect, git, github, panel, platform, proto::*, sessions};
+use minnow::{connect, files, git, github, panel, platform, proto::*, sessions};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
@@ -148,6 +148,56 @@ async fn branches(cwd: PathBuf) -> Answer {
     background(move || Ok(serde_json::to_value(git::branches(&cwd)?)?)).await
 }
 
+fn json(v: impl serde::Serialize) -> Result<Value> {
+    Ok(serde_json::to_value(v)?)
+}
+
+#[tauri::command]
+async fn list_files(root: PathBuf) -> Answer {
+    background(move || json(files::files(&root))).await
+}
+
+#[tauri::command]
+async fn grep(root: PathBuf, find: files::Find) -> Answer {
+    background(move || json(files::grep(&root, &find)?)).await
+}
+
+#[tauri::command]
+async fn create_path(root: PathBuf, dir: PathBuf, name: String, folder: bool) -> Answer {
+    background(move || json(files::create(&root, &dir, &name, folder)?)).await
+}
+
+#[tauri::command]
+async fn rename_path(root: PathBuf, path: PathBuf, name: String) -> Answer {
+    background(move || json(files::rename(&root, &path, &name)?)).await
+}
+
+#[tauri::command]
+async fn duplicate_path(root: PathBuf, path: PathBuf) -> Answer {
+    background(move || json(files::duplicate(&root, &path)?)).await
+}
+
+#[tauri::command]
+async fn remove_path(root: PathBuf, path: PathBuf, forever: bool) -> Answer {
+    background(move || json(files::remove(&root, &path, forever)?)).await
+}
+
+#[tauri::command]
+async fn resolve_path(bases: Vec<PathBuf>, names: Vec<String>) -> Answer {
+    background(move || json(files::resolve(&bases, &names))).await
+}
+
+/// 작업 화면을 열거나 새로 고쳤을 때만 부른다.
+#[tauri::command]
+async fn tasks(cwd: PathBuf, pr: bool, state: String, filter: String, limit: usize) -> Answer {
+    background(move || json(github::tasks(&cwd, pr, &state, &filter, limit)?)).await
+}
+
+#[tauri::command]
+async fn task_detail(cwd: PathBuf, pr: bool, number: u64) -> Answer {
+    background(move || json(github::detail(&cwd, pr, number)?)).await
+}
+
 /// 사용자가 새 작업 창에 입력했을 때만 부른다.
 #[tauri::command]
 async fn search_github(cwd: PathBuf, query: String) -> Answer {
@@ -196,7 +246,8 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
-            pick_folder, sessions, search_sessions, delete_session, branches, search_github, open_outside
+            pick_folder, sessions, search_sessions, delete_session, branches, search_github, open_outside,
+            list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail
         ])
         .run(tauri::generate_context!())
         .expect("창을 열지 못함");

@@ -4,7 +4,7 @@
 시나리오에서 쓸 수 있는 것: js(식), shot(파일), key(이름, ctrl=, shift=, alt=), text(글), click(선택자 또는 (x, y)), drag((x,y),(x,y)), wait(초), pid
 """
 import base64, json, os, socket, struct, subprocess, sys, time, urllib.request
-PORT = 9333
+PORT = int(os.environ.get("PORT", 9333))
 env = {k: v for k, v in os.environ.items() if k == "CLAUDE_CONFIG_DIR" or not k.startswith(("ORCA_", "CLAUDE"))}
 env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={PORT}"
 # 쓰고 있는 앱과 설정, 브라우저 프로세스가 섞이지 않게 한다.

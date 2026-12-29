@@ -300,3 +300,59 @@ dialog details summary { color: var(--muted); font-size: 12px; } dialog details 
 .md .table { overflow: auto; } .md table { border-collapse: collapse; } .md th, .md td { border: 1px solid #3a3a3a; padding: 6px 12px; } .md th { background: #1e1e1e; }
 .md .no-image { color: var(--muted); font-size: 12px; border: 1px dashed #444; border-radius: 5px; padding: 2px 8px; }
 #status .old { background: #7a5a14; color: #fff; border-radius: 4px; padding: 1px 8px; }
+
+/* 파일 목록과 검색 */
+.fi { width: 16px; height: 16px; flex: none; display: block; }
+.f .gap { width: 14px; flex: none; } .f.ignored .name, .f.ignored .fi { opacity: .5; }
+.f.naming input { flex: 1; min-width: 0; height: 21px; border: 1px solid #7a9fd4; border-radius: 4px; background: #222; color: var(--text); font: inherit; padding: 0 5px; outline: 0; user-select: text; }
+#panel { container-type: inline-size; } #panel-head .bar .seg { flex: none; }
+@container (max-width: 345px) { #panel-head .bar .seg { padding: 0 7px; } #panel-head .bar .seg:not(.on) .t { display: none; } }
+.flags .find { padding-right: 88px; } .flags > span { position: absolute; right: 4px; top: 4px; display: flex; gap: 2px; }
+.flag { min-width: 24px; height: 20px; text-align: center; border-radius: 4px; font-size: 11px; color: var(--muted); } .flag:hover { background: #333; } .flag.on { background: #3d5478; color: #fff; }
+.chip.small { height: 26px; margin-bottom: 5px; font-size: 12px; }
+.empty.sum { padding: 4px 8px 6px; font-size: 12px; }
+.found { content-visibility: auto; contain-intrinsic-size: auto 80px; }
+.hit { display: flex; gap: 8px; width: 100%; padding: 2px 8px 2px 20px; border-radius: 5px; font: 12px/18px "Cascadia Mono", Menlo, Consolas, "Malgun Gothic", monospace; color: #c4c4c4; white-space: pre; }
+.hit:hover { background: #262626; } .hit i { flex: none; min-width: 28px; text-align: right; color: #6b6b6b; font-style: normal; } .hit span { overflow: hidden; text-overflow: ellipsis; }
+dialog.quick { margin-top: 12vh; width: min(640px, 92vw); overflow: hidden; } .quick .find { height: 42px; border: 0; border-bottom: 1px solid #3d3d3d; border-radius: 0; font-size: 14px; outline: 0; padding: 0 14px; }
+.quick .results { max-height: 50vh; } .quick .result span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .quick .result small { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 작업 화면 */
+.task-tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; } .task-tabs > .fill { flex: 1; } .task-tabs > small { white-space: nowrap; }
+.task-tab { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 7px; color: var(--muted); white-space: nowrap; flex: none; } .task-tab:hover { background: #1e1e1e; } .task-tab.on { background: #333; color: var(--text); }
+.task-tab small { background: rgb(255 255 255 / .1); border-radius: 8px; padding: 0 6px; font-size: 11px; } .task-tab .bad { color: var(--alert); display: flex; } .task-tab .bad svg { width: 13px; height: 13px; } .task-tab.before { box-shadow: -2px 0 #7a9fd4; } .task-tab.after { box-shadow: 2px 0 #7a9fd4; }
+.task-main { flex: 1; min-height: 0; display: flex; } .task-list { padding: 0 0 20px; container-type: inline-size; }
+.task-group { display: flex; align-items: center; gap: 8px; padding: 13px 12px 6px; } .task-group small { font-weight: 400; } .task-list .failed { margin: 4px 12px 8px; max-width: none; } .failed .fill { flex: 1; overflow-wrap: anywhere; }
+.task { display: grid; align-items: center; gap: 12px; padding: 9px 12px; min-height: 48px; border-bottom: 1px solid rgb(255 255 255 / .05); grid-template-columns: 14px 72px minmax(160px, 1fr) 84px 84px 76px 112px; } .task.for-pr { grid-template-columns: 14px 72px minmax(160px, 1fr) 124px 86px 82px 76px 112px; }
+.task:not(.head):hover { background: #1c1c1c; } .task.on { background: #262626; } .task > span { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.task.head { position: sticky; top: 0; z-index: 2; min-height: 30px; padding-block: 0; background: #1a1a1a; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; white-space: nowrap; }
+.task input { margin: 0; opacity: 0; } .task:hover input:not(:disabled), .task input:focus-visible, .task.sel input, .picked ~ .task input:not(:disabled) { opacity: 1; }
+.id-pill { display: inline-flex !important; align-items: center; gap: 4px !important; width: max-content; padding: 1px 6px; border: 1px solid rgb(255 255 255 / .12); border-radius: 6px; color: var(--muted); font: 11px/18px "Cascadia Mono", Menlo, Consolas, monospace; } .id-pill svg { width: 12px; height: 12px; } .id-pill.OPEN svg { color: #34d399; } .id-pill.MERGED svg { color: #c4a7fd; } .id-pill.CLOSED svg { color: #fda4af; }
+.task .what { min-width: 0; } .task .name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.context { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 9px; margin-top: 2px; font-size: 12px; color: var(--muted); } .with { display: inline-flex; align-items: center; gap: 4px; min-width: 0; } .with svg { width: 12px; height: 12px; } .space span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.labels { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.label { --c: #888; display: inline-block; font-size: 10.5px; font-weight: 550; line-height: 17px; padding: 0 7px; border-radius: 9px; background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 34%, transparent); color: color-mix(in srgb, var(--c) 50%, #fff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.pill { display: inline-block; padding: 0 8px; border: 1px solid; border-radius: 9px; font-size: 10.5px; font-weight: 600; line-height: 17px; white-space: nowrap; }
+.pill.good { color: #6ee7b7; border-color: rgb(16 185 129 / .3); background: rgb(16 185 129 / .1); } .pill.bad { color: #fda4af; border-color: rgb(244 63 94 / .3); background: rgb(244 63 94 / .1); } .pill.wait { color: #fcd34d; border-color: rgb(245 158 11 / .3); background: rgb(245 158 11 / .1); } .pill.merged { color: #d8b4fe; border-color: rgb(168 85 247 / .3); background: rgb(168 85 247 / .1); } .pill.plain { color: #cbd5e1; border-color: rgb(100 116 139 / .3); background: rgb(100 116 139 / .1); }
+.faces { display: inline-flex; align-items: center; } .face { display: inline-flex; align-items: center; justify-content: center; width: 21px; height: 21px; border-radius: 50%; background: hsl(var(--h) 35% 32%); color: hsl(var(--h) 70% 88%); font-size: 9px; font-weight: 700; flex: none; } .faces .face + .face { margin-left: -5px; box-shadow: 0 0 0 2px #111; }
+.task .when { color: var(--muted); font-size: 11px; white-space: nowrap; } .acts { justify-content: flex-end; }
+.btn.start { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 76px; padding: 4px 9px; font-size: 12px; font-weight: 600; background: #161616; box-shadow: inset 0 0 0 1px #3d3d3d; } .btn.start:hover { background: #2a2a2a; } .btn.start.go { background: #e8e8e8; box-shadow: none; } .btn.start.go:hover { background: #fff; } .btn.start svg { width: 12px; height: 12px; }
+@container (max-width: 860px) { .task.for-pr .c1 { display: none; } .task.for-pr { grid-template-columns: 14px 72px minmax(120px, 1fr) 86px 82px 76px 112px; } }
+@container (max-width: 660px) { .task .c1, .task .c2 { display: none; } .task, .task.for-pr { grid-template-columns: 14px 72px minmax(120px, 1fr) 82px 76px 112px; } }
+@container (max-width: 560px) { .task .c3, .task .c4 { display: none; } .task, .task.for-pr { grid-template-columns: 14px 66px minmax(100px, 1fr) 108px; } }
+.task-bar { flex: none; padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; } .task-bar .find-box { flex: 1; margin: 0; } .task-bar .choice { flex: none; } .task-bar .choice button { white-space: nowrap; padding: 3px 14px; font-size: 12px; }
+.btn.filter { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; font-size: 12px; } .btn.filter.on { background: #333; } .btn.filter svg { width: 13px; height: 13px; } .btn.filter small { background: #7a9fd4; color: #111; border-radius: 7px; padding: 0 5px; font-weight: 700; font-size: 10px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; } .pick { --c: #888; display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 2px 0 9px; border-radius: 12px; background: #262626; box-shadow: inset 0 0 0 1px #3d3d3d; font-size: 12px; } .swatch { --c: #888; width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; } .pick .swatch { --c: inherit; }
+.picked { position: sticky; top: 34px; margin: 4px 12px; z-index: 1; display: flex; align-items: center; gap: 8px; background: #26303f; border-radius: 8px; padding: 7px 12px; } .picked .fill { flex: 1; }
+.task-detail { width: 44%; flex: none; border-left: 1px solid var(--line); overflow: auto; padding: 12px 18px 30px; display: flex; flex-direction: column; gap: 10px; user-select: text; } .task-detail header { display: flex; align-items: center; color: var(--muted); } .task-detail header .fill { flex: 1; } .task-detail dl { display: grid; grid-template-columns: 64px 1fr; gap: 7px 10px; font-size: 12px; } .task-detail dt { color: var(--muted); } .task-detail dd { margin: 0; } .task-detail dd:not(.labels) { display: flex; gap: 10px; flex-wrap: wrap; }
+.task-detail h2 { font-size: 17px; line-height: 1.35; }
+.task-detail .md { padding: 6px 0; margin: 0; font-size: 13px; max-width: none; } .task-detail .letter .md { padding: 0; }
+
+/* 코드 색과 Mermaid */
+.hljs-comment, .hljs-quote { color: #6a9955; } .hljs-keyword, .hljs-literal, .hljs-tag, .hljs-name, .hljs-selector-tag { color: #569cd6; } .hljs-string, .hljs-regexp, .hljs-addition { color: #ce9178; }
+.hljs-number, .hljs-symbol, .hljs-bullet { color: #b5cea8; } .hljs-title, .hljs-section { color: #dcdcaa; } .hljs-type, .hljs-title.class_, .hljs-built_in, .hljs-selector-class, .hljs-selector-id { color: #4ec9b0; }
+.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-property, .hljs-params { color: #9cdcfe; } .hljs-meta { color: #c586c0; } .hljs-deletion { color: #e5705c; } .hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }
+.md .mermaid { display: block; margin: 0 0 1em; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #161616; cursor: zoom-in; } .md .mermaid img { display: block; margin: auto; }
+.mermaid-error pre { font: 12px/1.6 "Cascadia Mono", Menlo, Consolas, "Malgun Gothic", monospace; white-space: pre-wrap; user-select: text; margin: 6px 0 0; }
+.mermaid-error { border: 1px solid #6e3430; background: #211514; border-radius: 8px; padding: 10px 14px; margin: 0 0 1em; } .mermaid-error b { display: flex; align-items: center; gap: 8px; color: var(--alert); margin-bottom: 8px; }
+dialog.huge { width: 94vw; } .huge .image-view { height: 72vh; }

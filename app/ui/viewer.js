@@ -1,15 +1,17 @@
 // 편집기가 아닌 뷰어: Markdown 미리보기, 그림, 열 수 없는 파일 안내.
 
 const isMarkdown = p => /\.(md|markdown|mdown|mkd|mdx)$/i.test(p);
+const isMermaid = p => /\.(mmd|mermaid)$/i.test(p);
 const isSvg = p => /\.svg$/i.test(p);
 /** 소스와 미리보기를 오갈 수 있는 파일. */
-const hasPreview = d => d.show === 'text' && (isMarkdown(d.path) || isSvg(d.path));
+const hasPreview = d => d.show === 'text' && (isMarkdown(d.path) || isSvg(d.path) || isMermaid(d.path));
 const bytes = n => (n < 1024 ? `${n}B` : n < 1048576 ? `${(n / 1024).toFixed(1)}KB` : `${(n / 1048576).toFixed(1)}MB`);
 const docText = d => (d.model ? Editor.text(d) : d.text) || '';
 
+const loads = {};
+const script = src => loads[src] ||= new Promise((done, bad) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: () => { delete loads[src]; bad('미리보기를 불러오지 못함'); } })));
 let markdownReady;
 function loadMarkdown() {
-  const script = src => new Promise((done, bad) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: () => bad('미리보기를 불러오지 못함') })));
   return markdownReady ||= Promise.all([script('vendor/markdown/marked.js'), script('vendor/markdown/purify.js')]).catch(e => { markdownReady = null; throw e; });
 }
 
@@ -71,6 +73,48 @@ function renderMarkdown(d) {
   for (const a of page.querySelectorAll('a')) a.title = a.getAttribute('href') || '';
   return { page, heads };
 }
+
+/** Mermaid 그림을 그려 그림 파일처럼 돌려준다. <img>로 보여 주므로 안의 스크립트와 링크는 움직이지 않는다. */
+let drawings = 0, drawing = Promise.resolve();
+function mermaidUrl(code) {
+  const run = async () => {
+    await script('vendor/markdown/mermaid.js');
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'dark', darkMode: true, fontFamily: '"Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif' });
+    const { svg } = await mermaid.render(`mermaid-${++drawings}`, code);
+    const el = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg'), size = el.viewBox.baseVal;
+    el.setAttribute('width', Math.ceil(size.width));
+    el.setAttribute('height', Math.ceil(size.height));
+    el.style.maxWidth = '';
+    return URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(el)], { type: 'image/svg+xml' }));
+  };
+  // 한 번에 하나씩 그린다.
+  const r = drawing.then(run);
+  drawing = r.catch(() => {});
+  return r;
+}
+const mermaidError = (e, code) => h('div.mermaid-error', {}, h('b', {}, icon('warn'), 'Mermaid 그림을 그리지 못했습니다'), h('pre', {}, String(e?.message || e)), code && h('pre', {}, code));
+/** 코드 블록에 색을 입히고 Mermaid 블록을 그림으로 바꾼다. */
+async function decorate(page, d = {}) {
+  const keep = u => { (d.urls ||= []).push(u); if (d.closed) URL.revokeObjectURL(u); return u; };
+  const blocks = [...page.querySelectorAll('pre > code[class^=language-]')].map(el => ({ el, lang: el.className.slice(9).toLowerCase() }));
+  const code = blocks.filter(b => b.lang !== 'mermaid' && b.el.textContent.length < 100000);
+  if (code.length) {
+    await script('vendor/markdown/highlight.js');
+    for (const { el, lang } of code) if (hljs.getLanguage(lang)) el.innerHTML = hljs.highlight(el.textContent, { language: lang, ignoreIllegals: true }).value;
+  }
+  for (const { el } of blocks.filter(b => b.lang === 'mermaid')) {
+    const text = el.textContent;
+    try {
+      const url = keep(await mermaidUrl(text));
+      el.parentElement.replaceWith(h('button.mermaid', { title: '눌러서 크게 보기', onclick: () => dialog('Mermaid', imageView({ title: 'Mermaid' }, async () => url), { ok: null, cancel: '닫기' }).classList.add('huge') }, h('img', { src: url, alt: 'Mermaid 그림' })));
+    } catch (e) { el.parentElement.replaceWith(mermaidError(e, text)); }
+  }
+}
+function mermaidView(d) {
+  const box = h('div.md-shell', {}, notice('미리보기 로드 중...'));
+  mermaidUrl(docText(d)).then(url => box.replaceChildren(imageView(d, async () => url)), e => box.replaceChildren(h('div.scroll.md', {}, mermaidError(e, docText(d)))));
+  return box;
+}
 const openWeb = url => invoke('open_outside', { target: url, reveal: false }).catch(fail);
 
 async function blobUrl(path) {
@@ -81,7 +125,7 @@ async function blobUrl(path) {
 
 /** 미리보기, 그림, 안내 가운데 이 문서에 맞는 것. */
 function viewerBody(d) {
-  if (d.show === 'text') return isSvg(d.path) ? svgView(d) : markdownView(d);
+  if (d.show === 'text') return isSvg(d.path) ? svgView(d) : isMermaid(d.path) ? mermaidView(d) : markdownView(d);
   if (d.show === 'image') return imageView(d, () => blobUrl(d.path));
   if (d.show === 'binary') return notice('바이너리 파일 - 표시할 수 없음', bytes(d.size), outsideButton(d));
   if (d.show === 'large') return notice(`이 파일은 너무 커서 열 수 없습니다 (${bytes(d.size)})`, `${bytes(d.limit)}까지 열 수 있습니다.`, outsideButton(d));
@@ -104,7 +148,11 @@ function markdownView(d) {
     const scroll = h('div.scroll.md-scroll', { onscroll: () => { d.top = scroll.scrollTop; } }, page);
     box.replaceChildren(scroll, ...(d.toc ? [h('nav.toc', { 'aria-label': '목차' }, h('b', {}, '목차'),
       heads.length ? heads.map(x => h('button', { title: x.text, style: `padding-left:${8 + (x.level - top) * 12}px`, onclick: () => x.el.scrollIntoView() }, x.text)) : h('small', {}, '제목이 없습니다'))] : []));
-    scroll.scrollTop = d.top || 0;
+    const want = d.top || 0;
+    scroll.scrollTop = want;
+    const got = scroll.scrollTop;
+    // 그림이 들어와 길어진 뒤에 보던 자리를 다시 맞춘다. 그사이 스크롤했으면 두어 둔다.
+    decorate(page, d).then(() => { if (want > got && scroll.scrollTop === got) scroll.scrollTop = want; }, fail);
   }).catch(e => box.replaceChildren(notice('파일 미리보기를 로드하지 못했습니다.', String(e))));
   return box;
 }

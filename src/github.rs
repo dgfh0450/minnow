@@ -147,6 +147,95 @@ pub fn search(cwd: &Path, query: &str) -> Result<Vec<Item>> {
     Ok(all)
 }
 
+/// 작업 화면의 한 줄.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Task {
+    #[serde(flatten)]
+    pub item: Item,
+    pub author: String,
+    pub assignees: Vec<String>,
+    /// 이름과 색(16진수 6자리).
+    pub labels: Vec<(String, String)>,
+    pub draft: bool,
+    /// APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED
+    pub review: Option<String>,
+    pub reviewers: Vec<String>,
+    /// 닫은 까닭: COMPLETED, NOT_PLANNED, DUPLICATE
+    pub reason: Option<String>,
+    /// CI 검사: 실패, 진행 중, 전체.
+    pub checks: (usize, usize, usize),
+    /// MERGEABLE, CONFLICTING, UNKNOWN
+    pub mergeable: Option<String>,
+    /// 파일 수, 더한 줄, 지운 줄.
+    pub delta: Option<(u64, u64, u64)>,
+}
+
+fn names(v: &Value, key: &str) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|x| x[key].as_str()).map(str::to_string).collect()
+}
+
+fn task(v: &Value) -> Task {
+    let labels = v["labels"].as_array().into_iter().flatten();
+    let mut item = item(v);
+    if v["isCrossRepository"].as_bool() == Some(true) {
+        // fork의 브랜치 이름은 `main`일 수도 있다. 가져올 때 쓰는 이름으로 바꾼다 (git::fetch_pr).
+        item.branch = Some(format!("pr-{}", item.number));
+    }
+    let word = |k: &str| v[k].as_str().filter(|r| !r.is_empty()).map(str::to_string);
+    // 사람은 login, 팀은 name으로 온다.
+    let asked = v["reviewRequests"].as_array().into_iter().flatten().filter_map(|r| r["login"].as_str().or(r["name"].as_str()));
+    let ci = parse(v);
+    Task {
+        item,
+        author: v["author"]["login"].as_str().unwrap_or("").into(),
+        assignees: names(&v["assignees"], "login"),
+        labels: labels.filter_map(|l| Some((l["name"].as_str()?.into(), l["color"].as_str()?.into()))).collect(),
+        draft: v["isDraft"].as_bool().unwrap_or(false),
+        review: word("reviewDecision"),
+        reviewers: asked.map(str::to_string).collect(),
+        reason: word("stateReason"),
+        checks: (ci.failed.len(), ci.running, v["statusCheckRollup"].as_array().map_or(0, Vec::len)),
+        mergeable: word("mergeable"),
+        delta: v["changedFiles"].as_u64().map(|n| (n, v["additions"].as_u64().unwrap_or(0), v["deletions"].as_u64().unwrap_or(0))),
+    }
+}
+
+/// 이슈나 PR 목록. `state`는 open, closed, merged, all이고 `filter`는 `assignee:@me` 같은 GitHub 검색식이다.
+pub fn tasks(cwd: &Path, pr: bool, state: &str, filter: &str, limit: usize) -> Result<Vec<Task>> {
+    let mut fields = format!("{ITEM},author,assignees,labels");
+    if pr {
+        fields += ",headRefName,isCrossRepository,isDraft,reviewDecision,reviewRequests,statusCheckRollup,mergeable,changedFiles,additions,deletions";
+    } else {
+        fields += ",stateReason";
+    }
+    let (limit, state, find) = (format!("--limit={}", limit.clamp(1, 200)), format!("--state={state}"), format!("--search={filter}"));
+    let mut args = vec![if pr { "pr" } else { "issue" }, "list", &state, &limit, "--json", &fields];
+    if !filter.trim().is_empty() {
+        args.push(&find);
+    }
+    Ok(gh(cwd, &args)?.as_array().map(|a| a.iter().map(task).collect()).unwrap_or_default())
+}
+
+#[derive(Debug, Serialize)]
+pub struct Detail {
+    pub task: Task,
+    pub body: String,
+    /// 쓴 사람, 시각, 글.
+    pub comments: Vec<(String, String, String)>,
+}
+
+pub fn detail(cwd: &Path, pr: bool, number: u64) -> Result<Detail> {
+    let fields = format!("{ITEM},author,assignees,labels,body,comments");
+    let v = gh(cwd, &[if pr { "pr" } else { "issue" }, "view", &number.to_string(), "--json", &fields])?;
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let comments = v["comments"].as_array().into_iter().flatten();
+    Ok(Detail {
+        body: text(&v["body"]),
+        comments: comments.map(|c| (text(&c["author"]["login"]), text(&c["createdAt"]), text(&c["body"]))).collect(),
+        task: task(&v),
+    })
+}
+
 pub struct PrHead {
     pub pr: Pr,
     pub body: String,
@@ -205,5 +294,21 @@ mod tests {
         assert!(news(None, &p, false, false, false, false).is_empty());
         let merged = Pr { state: "MERGED".into(), ..p.clone() };
         assert_eq!(news(Some(&p), &merged, true, false, false, false), ["병합됨"]);
+    }
+
+    #[test]
+    fn parses_task() {
+        let v = serde_json::json!({ "number": 3, "title": "t", "state": "OPEN", "url": "https://x/pull/3", "updatedAt": "z",
+            "author": { "login": "a" }, "assignees": [{ "login": "b" }], "labels": [{ "name": "bug", "color": "ff0000" }],
+            "headRefName": "f", "isDraft": true, "reviewDecision": "", "reviewRequests": [{ "login": "c" }, { "name": "팀" }], "mergeable": "CONFLICTING",
+            "statusCheckRollup": [{ "conclusion": "FAILURE", "name": "x" }, { "conclusion": "", "name": "y" }, { "state": "SUCCESS", "context": "z" }], "changedFiles": 2, "additions": 5, "deletions": 1 });
+        let t = task(&v);
+        assert!(t.item.pr && t.draft && t.review.is_none() && t.assignees == ["b"] && t.author == "a");
+        assert_eq!((t.checks, t.delta, t.reviewers.join(",").as_str()), ((1, 1, 3), Some((2, 5, 1)), "c,팀"));
+        assert_eq!(t.labels, [("bug".to_string(), "ff0000".to_string())]);
+        assert_eq!(serde_json::to_value(&t).unwrap()["number"], 3);
+        let mut fork = v.clone();
+        fork["isCrossRepository"] = true.into();
+        assert_eq!((t.item.branch.as_deref(), task(&fork).item.branch.as_deref()), (Some("f"), Some("pr-3")));
     }
 }

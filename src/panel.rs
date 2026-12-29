@@ -22,11 +22,17 @@ pub struct Entry {
     pub depth: usize,
     pub dir: bool,
     pub open: bool,
+    /// `.gitignore`에 걸린 파일.
+    pub ignored: bool,
 }
 
 /// 펼친 폴더까지 한 줄씩 늘어놓는다. 폴더가 먼저, 그다음 이름순이다.
 pub fn tree(root: &Path, open: &HashSet<PathBuf>) -> Vec<Entry> {
-    fn walk(dir: &Path, depth: usize, open: &HashSet<PathBuf>, out: &mut Vec<Entry>) {
+    // 무시된 폴더는 안을 훑지 않고 이름만 나온다.
+    let args = ["--no-optional-locks", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
+    let ignored: HashSet<PathBuf> =
+        git(root, &args).unwrap_or_default().split('\0').filter(|p| !p.is_empty()).map(|p| root.join(crate::git::native(p))).collect();
+    fn walk(dir: &Path, depth: usize, open: &HashSet<PathBuf>, ignored: &HashSet<PathBuf>, under: bool, out: &mut Vec<Entry>) {
         let Ok(read) = std::fs::read_dir(dir) else { return };
         let mut list: Vec<Entry> = read
             .flatten()
@@ -35,20 +41,27 @@ pub fn tree(root: &Path, open: &HashSet<PathBuf>) -> Vec<Entry> {
             .map(|e| {
                 let path = e.path();
                 let dir = path.is_dir();
-                Entry { name: clean(&e.file_name().to_string_lossy()), depth, dir, open: dir && open.contains(&path), path }
+                Entry {
+                    name: clean(&e.file_name().to_string_lossy()),
+                    depth,
+                    dir,
+                    open: dir && open.contains(&path),
+                    ignored: under || ignored.contains(&path),
+                    path,
+                }
             })
             .collect();
         list.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
         for e in list {
-            let inner = e.open.then(|| e.path.clone());
+            let inner = e.open.then(|| (e.path.clone(), e.ignored));
             out.push(e);
-            if let Some(p) = inner {
-                walk(&p, depth + 1, open, out);
+            if let Some((p, under)) = inner {
+                walk(&p, depth + 1, open, ignored, under, out);
             }
         }
     }
     let mut out = Vec::new();
-    walk(root, 0, open, &mut out);
+    walk(root, 0, open, &ignored, false, &mut out);
     out
 }
 
@@ -269,6 +282,13 @@ mod tests {
         };
         assert_eq!(names(&[]), [("src".into(), 0), ("a.txt".into(), 0)]);
         assert_eq!(names(&[dir.join("src")]), [("src".into(), 0), ("깊은".into(), 1), ("a.txt".into(), 0)]);
+        std::fs::write(dir.join(".gitignore"), "/node/\n*.log\n").unwrap();
+        std::fs::create_dir(dir.join("node")).unwrap();
+        std::fs::write(dir.join("node/x.js"), "").unwrap();
+        std::fs::write(dir.join("src/a.log"), "").unwrap();
+        let all = tree(&dir, &[dir.join("node"), dir.join("src")].into());
+        let hidden: Vec<_> = all.iter().filter(|e| e.ignored).map(|e| e.name.as_str()).collect();
+        assert_eq!(hidden, ["node", "x.js", "a.log"]);
         std::fs::write(dir.join("bin"), [0, 1]).unwrap();
         assert!(open(&dir.join("bin")).is_err());
         assert_eq!(view(&dir.join("bin")).unwrap(), View::Binary { size: 2 });

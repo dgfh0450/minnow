@@ -171,7 +171,37 @@ impl Group {
     }
 }
 
-/// `npm`처럼 .cmd로 된 명령도 찾는다. Windows의 `Command`는 .exe만 찾는다.
+/// 휴지통으로 보낸다. 휴지통이 없는 드라이브면 Windows가 직접 물어본다.
+#[cfg(windows)]
+pub fn trash(path: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::*;
+    // 끝에 NUL 두 개가 있어야 한다.
+    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16;
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if op.fAnyOperationsAborted != 0 {
+        anyhow::bail!("취소했습니다");
+    }
+    anyhow::ensure!(code == 0 && path.symlink_metadata().is_err(), "휴지통으로 보내지 못함 (코드 {code})");
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn trash(path: &Path) -> Result<()> {
+    let home = env::home_dir().context("홈 폴더를 알 수 없음")?;
+    let bin = if cfg!(target_os = "macos") { home.join(".Trash") } else { home.join(".local/share/Trash/files") };
+    let name = path.file_name().context("잘못된 경로")?.to_string_lossy().into_owned();
+    let to = (0..1000)
+        .map(|n| bin.join(if n == 0 { name.clone() } else { format!("{name} {n}") }))
+        .find(|p| p.symlink_metadata().is_err())
+        .context("휴지통에 같은 이름이 너무 많음")?;
+    fs::rename(path, to).context("휴지통으로 보내지 못함")
+}
+
 /// 기본 앱으로 열거나(`reveal`이면 폴더에서 보여 주거나) 브라우저로 주소를 연다.
 pub fn open_outside(target: &str, reveal: bool) -> Result<()> {
     let web = target.starts_with("https://") || target.starts_with("http://");
@@ -205,6 +235,7 @@ pub fn open_outside(target: &str, reveal: bool) -> Result<()> {
     Ok(())
 }
 
+/// `npm`처럼 .cmd로 된 명령도 찾는다. Windows의 `Command`는 .exe만 찾는다.
 pub fn find_program(name: &str) -> PathBuf {
     #[cfg(windows)]
     if Path::new(name).extension().is_none() {

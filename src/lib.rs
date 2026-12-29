@@ -1,5 +1,6 @@
 //! 데몬, CLI, GUI가 함께 쓰는 코드.
 pub mod daemon;
+pub mod files;
 pub mod git;
 pub mod github;
 pub mod panel;

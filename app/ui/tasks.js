@@ -1,0 +1,280 @@
+// 작업 화면: 여러 프로젝트의 GitHub 이슈와 PR을 보고 바로 worktree를 만든다.
+// gh는 이 화면을 열거나 고르거나 새로 고칠 때만 부른다. 5분 안에는 받은 목록을 다시 쓴다.
+
+const FRESH = 5 * 60000;
+const PRESETS = {
+  issue: { mine: ['내 담당', 'assignee:@me'], all: ['모두', ''], made: ['내가 만든 것', 'author:@me'] },
+  pr: { all: ['모두', ''], made: ['내 PR', 'author:@me'], review: ['내 리뷰 필요', 'review-requested:@me'] },
+};
+const STATES = { issue: { open: '열림', closed: '닫힘', all: '모두' }, pr: { open: '열림', merged: '병합됨', closed: '닫힘', all: '모두' } };
+// PR은 CI와 병합 상태까지 받으므로 한 번에 적게 읽는다.
+const LIMIT = { issue: 100, pr: 50 };
+const T = {
+  kind: 'issue', preset: { issue: 'mine', pr: 'all' }, state: { issue: 'open', pr: 'open' }, tab: 'all', off: [], extra: [], order: [], ...load('tasks', {}),
+  text: '', labels: { issue: [], pr: [] }, colors: new Map(), roots: [], cache: new Map(), sel: new Set(), making: new Map(), open: null, details: new Map(), no: 0,
+};
+const saveTasks = () => store('tasks', { kind: T.kind, preset: T.preset, state: T.state, tab: T.tab, off: T.off, extra: T.extra, order: T.order });
+const taskRoots = () => T.roots.filter(r => !T.off.includes(r)).sort(byOrder(T.order, r => r));
+const taskFilter = () => [PRESETS[T.kind][T.preset[T.kind]][1], ...T.labels[T.kind].map(l => `label:"${l.replaceAll('"', '')}"`), T.text.trim()].filter(Boolean).join(' ');
+const cacheKey = root => `${root}\n${T.kind}\n${T.state[T.kind]}\n${taskFilter()}`;
+const taskKey = (root, i) => `${root}\n${i.pr ? 'pr' : 'issue'}\n${i.number}`;
+/** 이 이슈나 PR로 이미 만든 worktree. */
+const spaceFor = (root, i) => st.spaces.find(x => projectKey(x) === root && (i.pr ? x.pr?.number === i.number || (!!i.branch && x.branch === i.branch) : x.issue === i.number));
+
+function toggleTasks() {
+  showPage('tasks');
+  if (st.board === 'tasks') loadTasks();
+}
+async function loadTasks(force = false) {
+  const projects = await act('projects') || {};
+  T.roots = [...new Set([...st.spaces.filter(x => x.root).map(projectKey), ...Object.keys(projects), ...T.extra])].filter(r => !opts.hidden.includes(r));
+  if (T.tab !== 'all' && !taskRoots().includes(T.tab)) T.tab = 'all';
+  if (force) T.details.clear();
+  fetchTasks(force);
+}
+/** 보고 있는 프로젝트만 조회한다. */
+async function fetchTasks(force) {
+  const kind = T.kind, state = T.state[kind], filter = taskFilter();
+  const want = (T.tab === 'all' ? taskRoots() : [T.tab]).map(root => ({ root, key: cacheKey(root) })).filter(({ key }) => {
+    const c = T.cache.get(key);
+    return !c?.loading && (force || !c || c.error || Date.now() - c.at > FRESH);
+  });
+  for (const { key } of want) T.cache.set(key, { items: [], at: 0, ...T.cache.get(key), loading: true, error: null });
+  drawPage();
+  const next = async () => {
+    for (let w; (w = want.shift());) {
+      let v;
+      try { v = { items: await invoke('tasks', { cwd: w.root, pr: kind === 'pr', state, filter, limit: LIMIT[kind] }), at: Date.now() }; for (const i of v.items) for (const [n, c] of i.labels) T.colors.set(n, c); } catch (e) { v = { items: [], at: Date.now(), error: String(e) }; }
+      T.cache.set(w.key, v);
+      drawPage();
+    }
+  };
+  await Promise.all([next(), next(), next()]);
+  // 오래된 검색 결과를 쌓아 두지 않는다.
+  for (const [k, c] of T.cache) if (!c.loading && Date.now() - c.at > FRESH * 2) T.cache.delete(k);
+}
+let taskTimer;
+function changeTasks(set, delay = 0) {
+  Object.assign(T, set);
+  T.sel.clear();
+  saveTasks();
+  drawPage();
+  clearTimeout(taskTimer);
+  taskTimer = setTimeout(fetchTasks, delay);
+}
+
+/** worktree 위치는 프로젝트마다 처음 한 번 확인받는다. */
+async function ensureProject(root) {
+  const v = await act('project', { cwd: root, set: null });
+  if (!v) return false;
+  if (v.registered) return true;
+  return new Promise(done => {
+    const where = h('input', { value: v.project.worktrees, spellcheck: false });
+    let ok = false;
+    dialog(`${folderName(root)}: worktree 위치`, field('worktree를 둘 폴더 (이 프로젝트에서 처음이라 한 번만 묻습니다)', where), { ok: '확인', submit: async () => {
+      ok = await act('project', { cwd: root, set: { worktrees: where.value.trim() || null, setup: null, install: null, copy: null } }) !== undefined;
+      return ok;
+    } }).addEventListener('close', () => done(ok));
+  });
+}
+async function startTasks(list) {
+  const jump = list.length === 1;
+  list = list.filter(({ root, i }) => !spaceFor(root, i) && !T.making.has(taskKey(root, i)));
+  if (!list.length) return;
+  if (!jump && !await ask(`워크트리 ${list.length}개를 만들까요?`, `${list.map(({ root, i }) => `${folderName(root)} #${i.number} ${i.title}`).join('\n')}\n\nClaude ${list.length}개가 바로 시작합니다. 하나에 메모리를 약 300MB 씁니다.`, `${list.length}개 만들기`)) return;
+  for (const { root, i } of list) T.making.set(taskKey(root, i), { at: Date.now() });
+  drawPage();
+  const fine = new Map();
+  for (const { root, i } of list) {
+    const key = taskKey(root, i);
+    if (!fine.has(root)) fine.set(root, await ensureProject(root));
+    const v = fine.get(root) && await act('new', { ...NEW, cwd: root, worktree: true, issue: i.pr ? null : i.number, pr: i.pr ? i.number : null });
+    if (!v) { T.making.delete(key); continue; }
+    T.making.set(key, { at: Date.now(), id: v.id });
+    T.sel.delete(key);
+    if (jump) st.want = v.id;
+  }
+  if (!jump) toast('만드는 중입니다. 왼쪽 목록에 차례로 나타납니다.');
+  drawPage();
+}
+
+async function openTask(root, i) {
+  T.open = { root, pr: i.pr, number: i.number, item: i };
+  drawPage();
+  const key = taskKey(root, i);
+  if (T.details.has(key)) return;
+  T.details.set(key, { loading: true });
+  try { T.details.set(key, { v: await invoke('task_detail', { cwd: root, pr: i.pr, number: i.number }) }); } catch (e) { T.details.set(key, { error: String(e) }); }
+  drawPage();
+}
+
+const REVIEW = { APPROVED: ['승인됨', 'good'], CHANGES_REQUESTED: ['변경 요청', 'bad'], REVIEW_REQUIRED: ['리뷰 필요', 'wait'] };
+const pill = (text, tone, title) => h(`span.pill.${tone}`, { title: title || text }, text);
+/** 라벨 색은 남이 정한 값이므로 형식을 보고 쓴다. */
+const tint = color => (/^[0-9a-f]{6}$/i.test(color || '') ? `--c:#${color}` : '');
+const labelOf = ([name, color]) => h('span.label', { style: tint(color), title: name }, name);
+/** 남의 서버에서 사진을 받지 않고 이름 첫 글자로 보여 준다. */
+const face = name => h('span.face', { title: name, style: `--h:${[...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 360, 7)}` }, [...name].slice(0, 2).join('').toUpperCase());
+const faces = list => (list.length ? h('span.faces', { title: list.join(', ') }, list.slice(0, 3).map(face), list.length > 3 && h('small', {}, `+${list.length - 3}`)) : h('small.dim', {}, '없음'));
+function statusPill(i) {
+  if (i.pr) return i.state === 'MERGED' ? pill('병합됨', 'merged') : i.state === 'CLOSED' ? pill('닫힘', 'bad') : i.draft ? pill('초안', 'plain') : pill('열림', 'good');
+  if (i.state !== 'CLOSED') return pill('열림', 'good');
+  return { COMPLETED: () => pill('완료됨', 'merged'), NOT_PLANNED: () => pill('계획 없음', 'plain'), DUPLICATE: () => pill('중복', 'plain') }[i.reason]?.() || pill('닫힘', 'bad');
+}
+function checksPill([bad, run, all]) {
+  if (!all) return h('small.dim', {}, '체크 없음');
+  return bad ? pill(`실패 ${bad}/${all}`, 'bad') : run ? pill(`진행 ${run}/${all}`, 'wait') : pill(`통과 ${all}`, 'good');
+}
+function mergePill(i) {
+  if (i.state !== 'OPEN' || i.draft) return statusPill(i);
+  return { MERGEABLE: () => pill('병합 가능', 'good'), CONFLICTING: () => pill('충돌', 'bad') }[i.mergeable]?.() || h('small.dim', {}, '확인 중');
+}
+const idPill = i => h(`span.id-pill.${i.draft ? 'draft' : i.state}`, { title: `${i.pr ? 'PR' : '이슈'} #${i.number}${i.draft ? ' (초안)' : ''}` }, icon(i.pr ? 'pull' : 'issue'), `#${i.number}`);
+
+function taskButton(root, i) {
+  const x = spaceFor(root, i), busy = T.making.has(taskKey(root, i));
+  if (x) { const top = urgent(tabsOf(x.id)); return h('button.btn.start.go', { title: x.title, onclick: e => { e.stopPropagation(); selectSpace(x.id); } }, top && h(`span.dot.${top.status}`, { title: LABEL[top.status] }), '열기', icon('arrow')); }
+  return h('button.btn.start', { disabled: busy, title: '워크트리를 만들고 Claude를 시작합니다', onclick: e => { e.stopPropagation(); startTasks([{ root, i }]); } }, busy ? '만드는 중' : ['시작', icon('arrow')]);
+}
+const taskMenu = (e, r, i) => menu(e, [
+  spaceFor(r, i) ? ['워크스페이스 열기', () => selectSpace(spaceFor(r, i).id)] : ['워크트리 만들기', () => startTasks([{ root: r, i }])],
+  '-', ['브라우저에서 열기', () => openWeb(i.url)], ['주소 복사', () => copyText(i.url)], ['번호 복사', () => copyText(`#${i.number}`)]]);
+
+/** 상태, 사전 설정, 라벨을 한 창에서 고른다. */
+function taskFilters(e) {
+  let q = '';
+  popover(e, redraw => {
+    const k = T.kind, on = T.labels[k], names = [...new Set([...on, ...T.colors.keys()])].filter(n => n.toLowerCase().includes(q.toLowerCase())).sort((a, b) => on.includes(b) - on.includes(a) || a.localeCompare(b, 'ko'));
+    return [
+      choices('상태', T.state[k], STATES[k], v => changeTasks({ state: { ...T.state, [k]: v } })),
+      choices('사전 설정', T.preset[k], Object.fromEntries(Object.entries(PRESETS[k]).map(([id, [t]]) => [id, t])), v => changeTasks({ preset: { ...T.preset, [k]: v } })),
+      h('h5', {}, h('span.fill', {}, '라벨'), on.length ? `${on.length}개` : ''),
+      T.colors.size > 8 && h('input.find', { value: q, placeholder: '라벨 검색...', spellcheck: false, oninput: e => { q = e.target.value; if (!e.isComposing) redraw(); } }),
+      h('div.projects', {}, names.map(n => h('label.check', {}, h('input', { type: 'checkbox', checked: on.includes(n), onchange: () => changeTasks({ labels: { ...T.labels, [k]: on.includes(n) ? on.filter(x => x !== n) : [...on, n] } }) }), h('span.swatch', { style: tint(T.colors.get(n)) }), h('span', {}, n))),
+        !names.length && h('small.hint', {}, T.colors.size ? '일치하는 라벨이 없습니다.' : '불러온 목록에 라벨이 없습니다.')),
+    ];
+  });
+}
+
+function drawTasks() {
+  part($('doc'), ['tasks'], () => {
+    T.els = { tabs: h('div.task-tabs'), bar: h('div.task-bar'), list: h('div.scroll.task-list'), detail: h('aside.task-detail') };
+    return [T.els.tabs, T.els.bar, h('div.task-main', {}, T.els.list, T.els.detail)];
+  });
+  const { tabs, bar, list, detail } = T.els, roots = taskRoots(), minute = Math.floor(Date.now() / 60000);
+  for (const [k, m] of T.making) { const a = m.id && agent(m.id); if (a?.status === 'failed' || (m.id && !a && Date.now() - m.at > 10000)) T.making.delete(k); }
+  const at = r => T.cache.get(cacheKey(r)), shown = T.tab === 'all' ? roots : [T.tab], all = roots.map(at);
+  const count = c => (c && !c.loading && !c.error ? c.items.length : null);
+  const times = shown.map(at).filter(c => c?.at).map(c => c.at), busy = shown.some(r => at(r)?.loading);
+
+  part(tabs, [roots, T.tab, T.roots.length, all.map(c => [count(c), !!c?.error]), busy, times, minute], () => [
+    h(`button.task-tab${T.tab === 'all' ? '.on' : ''}`, { onclick: () => changeTasks({ tab: 'all' }) }, '전체', all.length > 0 && all.every(c => count(c) !== null) && h('small', {}, String(all.reduce((n, c) => n + c.items.length, 0)))),
+    ...roots.map(r => {
+      const el = h(`button.task-tab${T.tab === r ? '.on' : ''}`, { title: r, onclick: () => changeTasks({ tab: r }) }, badge(folderName(r)), folderName(r), count(at(r)) !== null && h('small', {}, String(count(at(r)))), at(r)?.error && h('span.bad', { title: at(r).error }, icon('warn')));
+      slidable(el, r);
+      return el;
+    }),
+    iconButton('plus', '볼 프로젝트 고르기', pickProjects, '.small'), h('span.fill'),
+    h('small.dim', {}, busy ? '불러오는 중…' : times.length ? `${ago(Math.min(...times)).replace(/^(\d.*)$/, '$1 전')} 조회` : ''), iconButton('refresh', 'GitHub 작업 새로고침', () => loadTasks(true)),
+  ]);
+  const k = T.kind, picks = [T.state[k] !== 'open' && [`상태: ${STATES[k][T.state[k]]}`, { state: { ...T.state, [k]: 'open' } }], T.preset[k] !== 'all' && [PRESETS[k][T.preset[k]][0], { preset: { ...T.preset, [k]: 'all' } }],
+    ...T.labels[k].map(n => [n, { labels: { ...T.labels, [k]: T.labels[k].filter(x => x !== n) } }, T.colors.get(n) || ''])].filter(Boolean);
+  part(bar, [k, picks], () => {
+    const find = h('input.find', { value: T.text, placeholder: k === 'pr' ? 'GitHub PR 검색...' : 'GitHub 이슈 검색...', spellcheck: false, oninput: e => { if (!e.isComposing) changeTasks({ text: find.value }, 500); }, oncompositionend: () => changeTasks({ text: find.value }, 500) });
+    return [h('div.row', {}, h('div.choice', {}, Object.entries({ issue: '이슈', pr: 'PR' }).map(([v, t]) => h(`button${k === v ? '.on' : ''}`, { onclick: () => changeTasks({ kind: v, open: null }) }, t))),
+      h(`button.btn.filter${picks.length ? '.on' : ''}`, { onclick: taskFilters }, icon('filter'), '필터', picks.length > 0 && h('small', {}, String(picks.length))),
+      h('div.find-box.fill', {}, find, T.text && iconButton('x', '검색 지우기', () => { find.value = ''; changeTasks({ text: '' }); }, '.small'))),
+      picks.length > 0 && h('div.picks', {}, picks.map(([t, set, color]) => h('span.pick', { style: tint(color) }, color !== undefined && h('span.swatch'), t, iconButton('x', `${t} 필터 풀기`, () => changeTasks(set), '.small'))))];
+  });
+
+  const o = T.open, rows = shown.map(r => ({ r, c: at(r), items: (at(r)?.items || []).map(i => { const x = spaceFor(r, i); return [i, x?.id, x?.title, x && urgent(tabsOf(x.id))?.status, T.making.has(taskKey(r, i)), T.sel.has(taskKey(r, i))]; }) }));
+  part(list, [k, T.state[k], taskFilter(), T.tab, rows, o && [o.root, o.number], minute], () => {
+    if (!roots.length) return [notice(T.roots.length ? '볼 프로젝트가 없습니다' : 'Git 프로젝트가 없습니다', '위의 +에서 이슈를 볼 프로젝트를 고르세요.')];
+    const out = [], picked = rows.flatMap(({ r, c }) => (c?.items || []).filter(i => T.sel.has(taskKey(r, i))).map(i => ({ root: r, i })));
+    out.push(h(`div.task.head.for-${k}`, {}, h('span'), h('span', {}, 'ID'), h('span', {}, '제목 / 컨텍스트'), k === 'pr' ? [h('span.c1', {}, '리뷰어'), h('span.c2', {}, '체크'), h('span.c3', {}, '병합')] : [h('span.c1', {}, '담당자'), h('span.c3', {}, '상태')], h('span.c4', {}, '업데이트됨'), h('span')));
+    if (picked.length) out.push(h('div.picked', {}, h('span.fill', {}, `${picked.length}개 고름`), h('button.btn', { onclick: () => { T.sel.clear(); drawPage(); } }, '모두 풀기'), h('button.btn.go', { onclick: () => startTasks(picked) }, `워크트리 ${picked.length}개 만들기`)));
+    for (const { r, c } of rows) {
+      if (T.tab === 'all') out.push(h('div.task-group', { title: r }, badge(folderName(r)), h('b', {}, folderName(r)), count(c) !== null && h('small.dim', {}, String(c.items.length))));
+      if (c?.error) out.push(h('div.failed', { role: 'alert' }, icon('warn'), h('div.fill', {}, h('b', {}, `다음에서 ${k === 'pr' ? 'PR을' : '이슈를'} 불러올 수 없음: ${folderName(r)}`), h('p.text', {}, c.error)), h('button.btn', { onclick: () => fetchTasks() }, '다시 시도')));
+      else if (!c?.items.length) out.push(h('div.empty', {}, !c || c.loading ? '불러오는 중…' : taskFilter() || T.state[k] !== 'open' ? '조건에 맞는 것이 없습니다' : k === 'pr' ? '열린 PR이 없습니다' : '열린 이슈가 없습니다'));
+      for (const i of c?.items || []) {
+        const key = taskKey(r, i), x = spaceFor(r, i), has = x || T.making.has(key), d = i.delta;
+        out.push(h(`div.task.for-${k}${o?.root === r && o.number === i.number ? '.on' : ''}${T.sel.has(key) ? '.sel' : ''}`, { onclick: () => openTask(r, i), oncontextmenu: e => taskMenu(e, r, i) },
+          h('input', { type: 'checkbox', checked: T.sel.has(key), disabled: !!has, title: '여러 개를 골라 한꺼번에 만들기', 'aria-label': `#${i.number} 고르기`, onclick: e => e.stopPropagation(), onchange: e => { if (e.target.checked) T.sel.add(key); else T.sel.delete(key); drawPage(); } }),
+          idPill(i),
+          h('div.what', {}, h('button.name', { title: i.title }, i.title), h('div.context', {}, h('span', {}, i.author || '알 수 없는 작성자'), i.draft && h('span', {}, '· 초안'),
+            d && h('span.with', { title: `파일 ${d[0]}개` }, icon('files'), String(d[0]), h('span.plus', {}, `+${d[1]}`), h('span.minus', {}, `-${d[2]}`)), x && h('span.with.space', { title: x.title }, icon('folder'), h('span', {}, x.title)), i.labels.slice(0, 3).map(labelOf), i.labels.length > 3 && h('span', { title: i.labels.slice(3).map(l => l[0]).join(', ') }, `+${i.labels.length - 3}`))),
+          k === 'pr' ? [h('span.c1', {}, i.reviewers.length > 0 && faces(i.reviewers), REVIEW[i.review] ? pill(...REVIEW[i.review]) : !i.reviewers.length && h('small.dim', {}, '없음')), h('span.c2', {}, checksPill(i.checks)), h('span.c3', {}, mergePill(i))]
+            : [h('span.c1', {}, faces(i.assignees)), h('span.c3', {}, statusPill(i))],
+          h('small.when.c4', { title: new Date(i.updated).toLocaleString('ko') }, `${ago(Date.parse(i.updated))}${Date.now() - Date.parse(i.updated) < 60000 ? '' : ' 전'}`),
+          h('span.acts', {}, taskButton(r, i), iconButton('more', '더 보기', e => taskMenu(e, r, i), '.small'))));
+      }
+      if (c?.items.length === LIMIT[k]) out.push(h('div.empty', {}, `${LIMIT[k]}개까지만 보여 줍니다. 필터나 검색으로 좁혀 보세요.`));
+    }
+    return out;
+  });
+
+  detail.hidden = !o;
+  if (!o) return;
+  const info = T.details.get(taskKey(o.root, { pr: o.pr, number: o.number })), x = spaceFor(o.root, o.item);
+  part(detail, [o.root, o.pr, o.number, !!info?.v, info?.error, x?.id, x && urgent(tabsOf(x.id))?.status, T.making.has(taskKey(o.root, o.item)), minute], () => {
+    const i = info?.v?.task || o.item, words = t => { const box = h('div.md-box', {}); loadMarkdown().then(() => { const page = renderMarkdown({ text: t, path: '' }).page; box.append(page); return decorate(page); }).catch(e => { box.textContent = t || String(e); }); return box; };
+    return [h('header', {}, h('b.fill', {}, `${folderName(o.root)} #${i.number}`), iconButton('out', '브라우저에서 열기', () => openWeb(i.url), '.small'), iconButton('x', '닫기', closeTask, '.small')),
+      h('h2', {}, i.title), h('div.context', {}, statusPill(i), h('span', {}, i.author), h('span', {}, `· ${ago(Date.parse(i.updated))}${Date.now() - Date.parse(i.updated) < 60000 ? '' : ' 전'} 업데이트`)),
+      h('dl', {}, h('dt', {}, '담당자'), h('dd', {}, i.assignees.length ? i.assignees.map(n => h('span.with', {}, face(n), n)) : '할당되지 않음'), h('dt', {}, '라벨'), h('dd.labels', {}, i.labels.length ? i.labels.map(labelOf) : '라벨 없음'),
+        o.pr && [h('dt', {}, '체크'), h('dd', {}, checksPill(o.item.checks)), h('dt', {}, '병합'), h('dd', {}, mergePill(o.item))]),
+      h('div.row', {}, taskButton(o.root, o.item)),
+      info?.error ? h('div.failed', { role: 'alert' }, icon('warn'), h('div.fill.text', {}, info.error), h('button.btn', { onclick: () => { T.details.delete(taskKey(o.root, o.item)); openTask(o.root, o.item); } }, '다시 시도'))
+        : !info?.v ? h('p.dim', {}, '불러오는 중…') : [info.v.body.trim() ? words(info.v.body) : h('p.dim', {}, '설명이 없습니다'),
+          info.v.comments.length > 0 && h('h4', {}, `댓글 ${info.v.comments.length}`), ...info.v.comments.map(([who, when, t]) => h('div.letter', {}, h('small.dim', {}, `${who} · ${ago(Date.parse(when))}`), words(t)))]].flat();
+  });
+}
+function closeTask() { T.open = null; drawPage(); }
+
+function pickProjects(e) {
+  popover(e, redraw => [h('h4', {}, '볼 프로젝트'),
+    h('div.projects', {}, T.roots.map(r => toggle(folderName(r), !T.off.includes(r), v => changeTasks({ off: v ? T.off.filter(x => x !== r) : [...T.off, r], tab: T.tab === r ? 'all' : T.tab }), r)), !T.roots.length && h('small.hint', {}, 'Git 프로젝트가 없습니다.')),
+    h('button.reset', { onclick: async () => {
+      const p = await invoke('pick_folder').catch(fail), v = p && await act('project', { cwd: p, set: null });
+      if (!v) return;
+      changeTasks({ extra: [...new Set([...T.extra, v.root])], off: T.off.filter(x => x !== v.root), tab: v.root });
+      loadTasks();
+      redraw();
+    } }, '프로젝트 추가...')]);
+}
+/** 끌어서 프로젝트 탭의 순서를 바꾼다. */
+function slidable(el, root) {
+  el.dataset.root = root;
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const from = e.clientX;
+    let to = null, after = false, moving = false;
+    const peers = () => [...T.els.tabs.querySelectorAll('[data-root]')], clean = () => peers().forEach(p => p.classList.remove('before', 'after'));
+    const move = e => {
+      if (!moving && Math.abs(e.clientX - from) < 6) return;
+      moving = true;
+      clean();
+      to = peers().find(p => { const r = p.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; }) || null;
+      if (!to) return;
+      const r = to.getBoundingClientRect();
+      after = e.clientX > r.left + r.width / 2;
+      to.classList.add(after ? 'after' : 'before');
+    };
+    const end = up => {
+      for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) removeEventListener(k, f);
+      const ids = peers().map(p => p.dataset.root);
+      clean();
+      if (!moving) return;
+      const stop = e => { e.stopPropagation(); e.preventDefault(); };
+      addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => removeEventListener('click', stop, true), 50);
+      if (up.type !== 'pointerup' || !to || to === el) return;
+      ids.splice(ids.indexOf(root), 1);
+      ids.splice(ids.indexOf(to.dataset.root) + after, 0, root);
+      T.order = ids;
+      saveTasks();
+      drawPage();
+    };
+    for (const [k, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) addEventListener(k, f);
+  });
+}

@@ -1,5 +1,8 @@
 // 왼쪽 목록: 카드, 묶기, 정렬, 필터, 숨긴 프로젝트.
 
+const store = (k, v) => { localStorage[k] = JSON.stringify(v); };
+const load = (k, v) => { try { return JSON.parse(localStorage[k]) ?? v; } catch { return v; } };
+
 const OPTS = {
   group: 'project', sort: 'smart', projects: 'manual', card: 'detail', agents: 'full',
   show: { status: true, branch: true, pr: true, issue: true, memo: true, activity: true },

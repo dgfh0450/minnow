@@ -20,6 +20,28 @@ function color(c, fallback) {
   return `rgb(${level(Math.floor(n / 36))},${level(Math.floor(n / 6) % 6)},${level(n % 6)})`;
 }
 
+// 터미널에 나온 웹 주소와 파일. 한글 조사가 붙어 있을 수 있어 주소는 ASCII만 본다.
+const WEB = /https?:\/\/[\x21-\x7e]+/g;
+const FILE = /(?:[A-Za-z]:(?=[\\/]))?[^\s"'`<>()[\]{}│┃|:*?,;]+/g;
+const QUOTED = /(["'`])([^"'`]{3,300})\1/g;
+const PLACE = /^(?::(\d+)(?::(\d+))?|\((\d+)(?:, ?(\d+))?\))/;
+function trimWeb(u) {
+  u = u.replace(/["'`<>].*$/, '');
+  for (;;) {
+    const cut = u.replace(/[.,;:!?*]+$/, ''), last = cut.at(-1), open = { ')': '(', ']': '[', '}': '{' }[last];
+    // 짝이 맞는 괄호는 주소의 일부다.
+    const extra = open && cut.split(last).length > cut.split(open).length;
+    if (!extra) return cut;
+    u = cut.slice(0, -1);
+  }
+}
+/** 이 글이 가리킬 만한 파일 이름들. 진짜 있는지는 데몬 쪽 도우미가 본다. */
+function fileNames(t) {
+  const bare = t.replace(/[^\x21-\x7e]+$/, ''), out = [t, bare, t.replace(/[.…]+$/, ''), bare.replace(/\.+$/, ''), t.replace(/^…+[\\/]?/, '')];
+  for (const n of [...out]) if (/^[ab]\//.test(n)) out.push(n.slice(2)); // diff의 a/, b/
+  return [...new Set(out)].filter(n => n.length > 2 && /[\\/.]/.test(n) && /[\p{L}\p{N}]/u.test(n));
+}
+
 /** 키 하나를 터미널 바이트로. null이면 터미널에 보내지 않는다. */
 function encodeKey(e, appCursor) {
   const { key, shiftKey: shift, altKey: alt, ctrlKey: ctrl } = e;
@@ -119,7 +141,8 @@ function drawShape(g, ch, x, y, w, h, unit) {
 }
 
 class Term {
-  /** on: { input(data), paste(text), scroll(줄 수), image(id) → Promise<{width,height,rgba}>, focus() } */
+  /** on: { input(data), paste(text), scroll(줄 수), image(id) → Promise<{width,height,rgba}>, focus(),
+   *  find(이름들) → Promise<경로|null>, open({url} 또는 {path, at}) } */
   constructor(box, on) {
     this.box = box;
     this.on = on;
@@ -135,6 +158,8 @@ class Term {
     this.images = new Map();
     this.sel = null;    // {a: [열, 줄], b: [열, 줄]}
     this.wheel = 0;
+    this.link = null;   // 마우스 아래의 링크 {rows: {줄: [열, 열]}, seen, url|path, at}
+    this.looks = 0;
     this.size = +localStorage.fontSize || 14;
     this.measure();
     this.listen();
@@ -177,6 +202,8 @@ class Term {
     if (owner !== this.owner) {
       this.owner = owner;
       this.sel = null;
+      this.link = null;
+      this.unlink();
       for (const i of this.images.values()) i.bitmap?.close();
       this.images.clear();
       this.frame = frame;
@@ -185,6 +212,7 @@ class Term {
     }
     if (this.frame && frame && this.frame.scrolled !== frame.scrolled) this.sel = null;
     this.frame = frame;
+    if (this.link && this.link.seen !== this.linkText(this.link)) this.unlink();
     this.draw();
   }
 
@@ -201,10 +229,12 @@ class Term {
     for (let y = 0; y < Math.max(lines.length, this.rows.length); y++) {
       const cur = f?.cursor?.[1] === y ? f.cursor[0] : -1;
       const span = this.selected(y);
-      const key = JSON.stringify([lines[y], cur, cur >= 0 && focused, span]);
+      const under = this.link?.rows[y];
+      const key = JSON.stringify([lines[y], cur, cur >= 0 && focused, span, under]);
       if (this.rows[y] === key) continue;
       this.rows[y] = key;
       this.line(lines[y] || [], y, cur, focused, span);
+      if (under) { g.fillStyle = '#7dcfff'; const t = Math.max(1, Math.round(this.dpr)); g.fillRect(this.pad + under[0] * this.cw, (y + 1) * this.ch - 2 * t, (under[1] - under[0]) * this.cw, t); }
       touched = true;
     }
     this.rows.length = lines.length;
@@ -289,6 +319,75 @@ class Term {
     g.clip();
     g.drawImage(i.bitmap, ...p.source, x + p.offset[0] * sx, y + p.offset[1] * sy, p.size[0] * sx, p.size[1] * sy);
     g.restore();
+  }
+
+  linkText(l) { return JSON.stringify(Object.keys(l.rows).map(y => this.frame?.lines[y])); }
+  unlink() {
+    this.looks++;
+    this.over = null;
+    if (!this.link) return;
+    this.link = null;
+    this.box.style.cursor = this.box.title = '';
+    this.draw();
+  }
+
+  /** 이 칸에 걸친 주소나 파일 후보. 끝까지 찬 줄은 다음 줄과 이어서 본다. */
+  linksAt(x, y) {
+    const { lines, cols } = this.frame || {};
+    if (!lines?.[y]) return [];
+    const cells = i => {
+      const out = [];
+      let n = 0;
+      for (const r of lines[i]) for (const c of r.one ? [r.t] : r.t) { const w = r.wide ? 2 : 1; out.push([c, n, w]); n += w; }
+      return out;
+    };
+    const full = i => { const c = lines[i] && cells(i).at(-1); return !!c && c[0].trim() !== '' && c[1] + c[2] >= cols; };
+    let a = y, b = y, text = '', at = -1;
+    while (y - a < 5 && a > 0 && full(a - 1)) a--;
+    while (b - y < 5 && lines[b + 1] && full(b)) b++;
+    const map = [];
+    for (let i = a; i <= b; i++) for (const [c, n, w] of cells(i)) {
+      if (i === y && x >= n && x < n + w) at = text.length;
+      for (let k = 0; k < c.length; k++) map.push([i, n, w]);
+      text += c;
+    }
+    if (at < 0 || !text[at].trim()) return [];
+    const span = (from, len) => {
+      const rows = {};
+      for (const [i, n, w] of map.slice(from, from + len)) rows[i] = [Math.min(rows[i]?.[0] ?? n, n), n + w];
+      return rows;
+    };
+    const hit = (m, len) => at >= m.index && at < m.index + len;
+    for (const m of text.matchAll(WEB)) { const url = trimWeb(m[0]); if (hit(m, url.length) && url.length > 10) return [{ url, rows: span(m.index, url.length) }]; }
+    const out = [], add = (m, name) => {
+      const mark = /#L(\d+)(?:[-:].*)?$/.exec(name), p = mark ? null : PLACE.exec(text.slice(m.index + m[0].length)), len = m[0].length + (p?.[0].length || 0);
+      if (!hit(m, len)) return;
+      const names = fileNames(mark ? name.slice(0, mark.index) : name), row = +(mark?.[1] || p?.[1] || p?.[3] || 0);
+      if (names.length) out.push({ names, at: row ? [row, +(p?.[2] || p?.[4] || 1), 0] : null, rows: span(m.index, len) });
+    };
+    for (const m of text.matchAll(QUOTED)) add(m, m[2]);
+    for (const m of text.matchAll(FILE)) add(m, m[0]);
+    return out;
+  }
+  async hover(e) {
+    const at = this.cell(e), key = at.join();
+    if (key === this.over) return;
+    this.over = key;
+    const r = this.link?.rows[at[1]];
+    if (r && at[0] >= r[0] && at[0] < r[1]) return;
+    this.unlink();
+    this.over = key;
+    const mine = this.looks;
+    for (const l of this.linksAt(...at)) {
+      if (!l.url) l.path = await this.on.find(l.names);
+      if (mine !== this.looks) return;
+      if (!l.url && !l.path) continue;
+      this.link = { ...l, seen: this.linkText(l) };
+      const own = this.frame?.mouse;
+      this.box.style.cursor = 'pointer';
+      this.box.title = own ? `${MAC ? '⌘' : 'Ctrl'}+클릭으로 열기` : '';
+      return this.draw();
+    }
   }
 
   selected(y) {
@@ -383,19 +482,22 @@ class Term {
     box.addEventListener('pointerdown', e => {
       e.preventDefault();
       this.focus();
+      this.pressed = null;
+      if (this.link && e.button === 0 && (MAC ? e.metaKey : e.ctrlKey)) return this.on.open(this.link);
       box.setPointerCapture(e.pointerId);
       if (this.frame?.mouse && !e.shiftKey) {
         held = e.button;
         report(held, e, 'M');
       } else if (e.button === 0) {
         held = 'select';
+        this.pressed = e.shiftKey ? null : this.link;
         this.from = this.cell(e);
         this.sel = null;
         this.draw();
       }
     });
     box.addEventListener('pointermove', e => {
-      if (held === null) return;
+      if (held === null) return this.hover(e);
       const at = this.cell(e);
       if (this.last && at[0] === this.last[0] && at[1] === this.last[1]) return;
       this.last = at;
@@ -405,10 +507,13 @@ class Term {
     });
     const up = e => {
       if (held !== null && held !== 'select') report(held, e, 'm');
+      // 끌지 않고 누르기만 했으면 연다.
+      else if (held === 'select' && e.type === 'pointerup' && !this.sel && this.pressed && this.pressed === this.link) this.on.open(this.link);
       held = null;
     };
     box.addEventListener('pointerup', up);
     box.addEventListener('pointercancel', up);
+    box.addEventListener('pointerleave', () => this.unlink());
     box.addEventListener('dblclick', e => {
       if (this.frame?.mouse && !e.shiftKey) return;
       const [x, y] = this.cell(e), cells = [];

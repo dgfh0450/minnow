@@ -9,6 +9,7 @@ function loadMonaco() {
     script.src = `${base}vs/loader.js`;
     script.onerror = () => { monacoReady = null; bad('편집기를 불러오지 못함'); };
     script.onload = () => {
+      window.define.amd = null; // 나중에 불러오는 미리보기 라이브러리가 AMD 모듈로 등록되어 사라지지 않게 한다.
       window.require.config({ paths: { vs: `${base}vs` }, 'vs/nls': { availableLanguages: { '*': 'ko' } } });
       window.require(['vs/editor/editor.main'], () => { setupMonaco(base); done(); }, e => { monacoReady = null; bad(`편집기를 불러오지 못함: ${e}`); });
     };
@@ -60,7 +61,7 @@ const Editor = {
       d.saved = d.model.getAlternativeVersionId();
       d.model.onDidChangeContent(() => d.onedit());
     }
-    if (this.doc === d && this.mode === !!d.comparing) { if (focus) this.active()?.focus(); return; }
+    if (this.doc === d && this.mode === !!d.comparing) { if (focus) this.active()?.focus(); return this.jump(d); }
     this.leave();
     this.doc = d;
     this.mode = !!d.comparing;
@@ -73,6 +74,16 @@ const Editor = {
       if (d.view) this.plain.restoreViewState(d.view);
     }
     if (focus) this.active().focus();
+    this.jump(d);
+  },
+  /** 검색 결과나 터미널에서 고른 줄로 간다. d.at: [줄, 열, 글자 수] */
+  jump(d) {
+    const ed = this.active(), at = d.at;
+    if (!at || !ed || this.doc !== d) return;
+    d.at = null;
+    const line = Math.min(at[0], d.model.getLineCount());
+    ed.setSelection({ startLineNumber: line, startColumn: at[1], endLineNumber: line, endColumn: at[1] + at[2] });
+    ed.revealLineInCenter(line);
   },
   active() { return this.plain || this.compare?.getModifiedEditor(); },
   /** 보던 자리를 기억하고 편집기를 치운다. 내용은 남는다. */

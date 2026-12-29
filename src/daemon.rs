@@ -581,7 +581,12 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
         bail!("에이전트는 터미널 탭을 열 수 없음");
     }
     if let Some(key) = &n.space {
-        n.cwd = d.lock().find_space(key)?.path.clone();
+        let top = d.lock().find_space(key)?.path.clone();
+        // 그 worktree 안의 폴더를 골랐으면 거기서 연다.
+        let inside = n.cwd.is_absolute() && n.cwd.canonicalize().ok().zip(top.canonicalize().ok()).is_some_and(|(c, t)| c.starts_with(t));
+        if !inside {
+            n.cwd = top;
+        }
     }
     if !n.cwd.is_dir() {
         bail!("폴더가 없음: {}", n.cwd.display());

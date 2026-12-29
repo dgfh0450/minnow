@@ -29,16 +29,24 @@ Node와 Zig는 필요 없다. 빌드할 때 libghostty-vt 공식 사전 빌드�
 | W | 탭 닫기 | O / I | 대시보드 / 받은 메시지 |
 | J / U | 보조 터미널 열기·접기 / 이동 | ↑ ↓ / 1-9 | worktree 전환 |
 | H | 에이전트 세션 기록 | K | 워크스페이스 검색 |
+| P | 파일 빨리 열기 | F | 파일 내용 검색 |
+| G | 작업 (GitHub 이슈와 PR) | R / M | PR 확인 / 메모 |
 
-`Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
+터미널 밖에서는 `Ctrl+P`로도 파일 빨리 열기가 뜬다. `Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
 
 새 작업 창의 이름 칸에 이름, 이슈·PR 번호, 검색어, GitHub 주소, 브랜치를 넣으면 후보가 나오고, 고르면 바로 만들어진다 (`Shift`+클릭은 고르기만).
-`gh`는 이 칸에 입력했을 때와 GitHub 탭을 눌렀을 때만 부른다. 다른 저장소(fork)에서 온 PR은 파일 복사, 설치, 준비 명령을 건너뛴다.
+`gh`는 이 칸에 입력했을 때와 GitHub 탭을 눌렀을 때, 그리고 작업 화면에서만 부른다. 다른 저장소(fork)에서 온 PR은 파일 복사, 설치, 준비 명령을 건너뛴다.
+
+작업 화면(`G`)은 여러 프로젝트의 이슈와 PR을 모아 보여 준다. 맨 위에서 프로젝트를 고르고, 필터에서 상태, 사전 설정, 라벨을 고른다. "시작"을 누르면 바로 worktree와 Claude가 만들어지고, 이미 만든 것은 "열기"로 바뀐다. 여러 개를 골라 한꺼번에 만들 수도 있다.
+`gh`는 화면을 열 때, 조건을 바꾸거나 본문을 열 때, 새로 고칠 때만 부른다. 5분 안에는 받은 목록을 다시 쓴다.
 
 왼쪽 목록 위의 옵션 단추에서 묶기, 정렬, 카드 모양, 필터를 고른다. 프로젝트는 끌어서 순서를 바꾸고, 메뉴에서 숨긴다.
 오른쪽 패널의 "기록"은 Claude Code가 남긴 대화(`~/.claude/projects`)를 찾고 이어서 여는 곳이다.
 
-파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. Markdown과 SVG는 미리보기로 열리고 "소스"를 눌러 고친다. 그림은 그대로 보인다. 10MB가 넘거나 글이 아닌 파일은 뷰어에 안내가 나오고, UTF-8이 아닌 파일은 읽기만 한다.
+파일 목록을 오른쪽 클릭하면 새 파일, 새 폴더, 이름 바꾸기, 복제, 삭제(휴지통), 경로 복사, 터미널에서 열기, 폴더에서 찾기가 있다.
+터미널에 나온 `src/a.ts:42`나 웹 주소는 누르면 열린다. Claude Code처럼 마우스를 직접 쓰는 화면에서는 `Ctrl`(Mac은 `⌘`)+클릭이다.
+
+파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. Markdown, SVG, Mermaid(`.mmd`)는 미리보기로 열리고 "소스"를 눌러 고친다. 그림은 그대로 보인다. 10MB가 넘거나 글이 아닌 파일은 뷰어에 안내가 나오고, UTF-8이 아닌 파일은 읽기만 한다.
 연 파일이 디스크에서 바뀌면 새 내용으로 바꾸고, 저장하지 않은 내용이 있으면 바꾸지 않고 알린다.
 
 ## 명령
@@ -90,8 +98,9 @@ Node와 Zig는 필요 없다. 빌드할 때 libghostty-vt 공식 사전 빌드�
 - `daemon.rs` PTY, 탭, 메시지함, 대기열
 - `status.rs` 상태 감지, `term.rs` 터미널 해석(libghostty-vt를 쓰는 유일한 곳)
 - `proto.rs` 통신 형식, `panel.rs` 파일 트리, 변경 목록, 파일 열기와 저장
-- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/side.js` 왼쪽 목록, `app/ui/newwork.js` 새 작업 창, `app/ui/viewer.js` 미리보기와 안내(`app/ui/vendor/markdown`), `app/ui/history.js` 세션 기록, `app/ui/app.js` 나머지 화면
+- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/side.js` 왼쪽 목록, `app/ui/newwork.js` 새 작업 창, `app/ui/viewer.js` 미리보기와 안내(`app/ui/vendor/markdown`), `app/ui/history.js` 세션 기록, `app/ui/files.js` 파일 메뉴·빨리 열기·내용 검색·아이콘(`app/ui/vendor/material-icons`), `app/ui/tasks.js` 작업 화면, `app/ui/app.js` 나머지 화면
 - `git.rs` worktree와 diff, `workspace.rs` 이름 짓기·준비·삭제 확인, `github.rs` PR과 이슈
+- `files.rs` 파일 목록, 내용 검색(`git grep`), 만들기·이름 바꾸기·지우기
 - `sessions.rs` Claude 대화 기록 읽기와 검색, 탭 제목
 - `platform.rs` OS별 코드, `vendor/conpty` Microsoft의 새 ConPTY (MIT)
 - `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)
