@@ -158,6 +158,7 @@ class Term {
     this.images = new Map();
     this.sel = null;    // {a: [열, 줄], b: [열, 줄]}
     this.wheel = 0;
+    this.marks = null;  // 찾은 글 {rows: 줄마다의 글, at: Map(줄 → [[처음, 끝, 지금 것]])}
     this.link = null;   // 마우스 아래의 링크 {rows: {줄: [열, 열]}, seen, url|path, at}
     this.looks = 0;
     this.size = +localStorage.fontSize || 14;
@@ -230,10 +231,11 @@ class Term {
       const cur = f?.cursor?.[1] === y ? f.cursor[0] : -1;
       const span = this.selected(y);
       const under = this.link?.rows[y];
-      const key = JSON.stringify([lines[y], cur, cur >= 0 && focused, span, under]);
+      const marks = this.marks && f ? this.marked(y) : null;
+      const key = JSON.stringify([lines[y], cur, cur >= 0 && focused, span, under, marks]);
       if (this.rows[y] === key) continue;
       this.rows[y] = key;
-      this.line(lines[y] || [], y, cur, focused, span);
+      this.line(lines[y] || [], y, cur, focused, span, marks);
       if (under) { g.fillStyle = '#7dcfff'; const t = Math.max(1, Math.round(this.dpr)); g.fillRect(this.pad + under[0] * this.cw, (y + 1) * this.ch - 2 * t, (under[1] - under[0]) * this.cw, t); }
       touched = true;
     }
@@ -247,7 +249,19 @@ class Term {
     }
   }
 
-  line(runs, y, cursor, focused, span) {
+  /** 이 줄에서 찾은 글의 칸: [[처음, 끝, 지금 것]] */
+  marked(y) {
+    const row = (this.frame.top || 0) + y, at = this.marks.at.get(row);
+    if (!at) return null;
+    const starts = [];
+    let x = 0, text = '';
+    for (const r of this.frame.lines[y]) for (const c of r.one ? [r.t] : r.t) { const w = r.wide ? 2 : 1; for (let k = 0; k < c.length; k++) starts.push([x, x + w]); text += c; x += w; }
+    // 그사이 화면이 바뀌었으면 다시 찾을 때까지 표시하지 않는다.
+    if (text.trimEnd() !== this.marks.rows[row]) return null;
+    return at.map(([a, b, now]) => [starts[a][0], starts[b - 1][1], now]);
+  }
+
+  line(runs, y, cursor, focused, span, marks) {
     const { g, cw, ch, pad } = this, top = y * ch;
     g.fillStyle = BG;
     g.fillRect(0, top, this.canvas.width, ch);
@@ -266,6 +280,7 @@ class Term {
       const bg = paint(r)[1];
       if (bg !== BG) { g.fillStyle = bg; g.fillRect(pad + x * cw, top, w * cw, ch); }
     }
+    for (const [a, b, now] of marks || []) { g.fillStyle = now ? 'rgba(255,170,40,.75)' : 'rgba(230,200,80,.32)'; g.fillRect(pad + a * cw, top, (b - a) * cw, ch); }
     if (span) { g.fillStyle = SELECT; g.fillRect(pad + span[0] * cw, top, (span[1] - span[0]) * cw, ch); }
     const under = (cells.find(c => c[0] === cursor)?.[1] || 1) * cw; // 두 칸 글자 위에서는 커서도 두 칸
     if (cursor >= 0 && focused) { g.fillStyle = FG; g.fillRect(pad + cursor * cw, top, under, ch); }

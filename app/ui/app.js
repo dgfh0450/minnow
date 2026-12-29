@@ -36,6 +36,7 @@ const ICONS = {
   tasks: 'M4 6l1.500 1.500L8 5M4 12.500l1.500 1.500L8 11.500M4 19l1.500 1.500L8 18M12 6.500h8M12 13h8M12 19.500h8', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4.500 4.500',
   newfile: 'M13 21H6V3h7l5 5v4M13 3v5h5M18 15v6M15 18h6', newfolder: 'M11 19H3V6h6l2 2h10v4M18 14v6M15 17h6', collapse: 'M8 4h12v12M4 8h12v12H4zM7 14h6',
   filter: 'M4 5h16l-6 8v5l-4 2v-7z', arrow: 'M5 12h14M13 6l6 6-6 6', check: 'M5 12.500l4.500 4.500L19 7.500',
+  graph: 'M6 7v10M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4M6 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4M17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4M17 10c0 5-11 2-11 7', tag: 'M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01', up: 'M6 15l6-6 6 6',
   min: 'M5 12h14', max: 'M6 6h12v12H6z', fold: 'M6 9l6 6 6-6',
 };
 function icon(name) {
@@ -173,6 +174,7 @@ function snapshot(s) {
   const [m, x] = focused || [];
   if (s.screen?.agent === m || !m) main.show(s.screen?.frame ?? null, m);
   if (s.aux?.agent === x || !x) aux.show(s.aux?.frame ?? null, x);
+  finders.forEach(f => f.changed());
   st.screen = !!s.screen;
   refresh();
   // 지워진 worktree의 문서는 함께 치운다.
@@ -212,6 +214,13 @@ function makeTerm(box, id) {
 let focused = null, sized = '';
 const main = makeTerm('main', () => focused?.[0]);
 const aux = makeTerm('aux', () => focused?.[1]);
+const finders = [new Finder(main, () => focused?.[0]), new Finder(aux, () => focused?.[1])];
+/** 포커스가 있는 터미널에서, 파일을 보고 있으면 편집기에서 찾는다. */
+function findHere() {
+  const low = $('aux').contains(document.activeElement);
+  if (!low && !$('doc').hidden) return Editor.doc && inEditor(doc()) ? (Editor.active()?.focus(), Editor.active()?.getAction('actions.find')?.run()) : undefined;
+  finders[low ? 1 : 0].open();
+}
 
 /** 볼 탭과 크기가 바뀌었으면 데몬에 알린다. */
 function layout() {
@@ -225,6 +234,7 @@ function layout() {
     if (next[1] !== changed[1]) aux.show(null, next[1]);
     focused = next;
     queue = queue.then(() => invoke('focus', { main: next[0], aux: next[1] })).catch(fail);
+    finders.forEach(f => f.changed());
   }
   const g = main.resize(), low = x ? aux.resize() : null;
   if (g.rows < 2 || g.cols < 10) return;
@@ -366,7 +376,7 @@ function drawTabs() {
         const real = () => docsOf(st.space).find(x => x.id === d.id), shut = () => closeDoc(real());
         return h(`button.tab${d.pinned ? '' : '.preview'}${d.dirty ? '.dirty' : ''}${d.id === chosen ? '.on' : ''}`,
           { title: d.path || d.title, onclick: () => selectTab(d.id), ondblclick: () => { real().pinned = true; refresh(); }, ...middle(shut) },
-          d.kind === 'diff' ? icon('branch') : fileIcon(d.title), h('span.title', {}, d.title), iconButton('x', d.dirty ? '닫기 (저장 안 됨)' : '닫기', shut, '.small'));
+          d.kind === 'graph' ? icon('graph') : d.kind === 'diff' ? icon('branch') : fileIcon(d.title), h('span.title', {}, d.title), iconButton('x', d.dirty ? '닫기 (저장 안 됨)' : '닫기', shut, '.small'));
       }),
       iconButton('plus', '새 탭', e => menu(e, [
         ['Claude', () => openTab('claude'), keyName('T')], ['터미널', () => openTab('shell'), keyName('E')],
@@ -472,7 +482,7 @@ function drawPanel() {
     h('div.bar', {}, ...[['files', 'files', '파일'], ['search', 'search', '검색'], ['changes', 'branch', '변경', list.length || ''], ['sessions', 'history', '기록']].map(([k, i, t, n]) =>
       h(`button.seg${v === k ? '.on' : ''}`, { title: { search: `파일 내용 검색 (${keyName('F')})`, sessions: '에이전트 세션 기록' }[k] || t, onclick: () => { pick(k)(); if (k === 'sessions') loadSessions(); if (k === 'search') $('panel-head').querySelector('.find').focus(); } }, icon(i), h('span.t', {}, t), n && h('span', {}, String(n)))),
     h('span.fill'), !old && iconButton('refresh', '새로 고침', () => (find ? searchText(F.text, 0) : readPanel(true)))),
-    ...(old ? historyHead() : find ? searchHead() : v === 'files' ? [treeHead(x)] : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, c?.branch || ''),
+    ...(old ? historyHead() : find ? searchHead() : v === 'files' ? [treeHead(x)] : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, c?.branch || ''), c && h('button.seg', { title: `Git 그래프 (${keyName('Y')})`, onclick: openGraph }, icon('graph'), '그래프'),
       list.length > 0 && [h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`), h('button.seg', { onclick: () => openDiff() }, '모두 보기')])]),
   ]);
   if (typing && !typing.isConnected) { const f = $('panel-head').querySelector('.find'); f?.focus(); f?.setSelectionRange(...caret); }
@@ -553,8 +563,10 @@ async function saveDoc(d = doc(), force = false) {
   if (d.readonly) return toast('UTF-8이 아닌 파일이라 저장할 수 없습니다', true);
   d.saving = true;
   // 저장하는 동안 더 친 글은 저장되지 않은 것으로 남긴다.
-  const at = d.model.getAlternativeVersionId();
   try {
+    await tidyDoc(d);
+    if (d.closed) return;
+    const at = d.model.getAlternativeVersionId();
     d.version = await invoke('save_file', { path: d.path, text: Editor.text(d), known: force ? null : d.version });
     d.saved = at;
     d.stale = null;
@@ -566,8 +578,19 @@ async function saveDoc(d = doc(), force = false) {
   d.saving = false;
   refresh();
 }
+/** 설정에서 켰으면 프로젝트의 정리 도구를 돌린다. 실패해도 저장은 한다. */
+async function tidyDoc(d) {
+  if (!load('tidy', false)) return;
+  const root = st.spaces.find(x => docsOf(x.id).includes(d))?.path, was = d.model.getAlternativeVersionId();
+  try {
+    const v = await invoke('tidy_text', { root, path: d.path, text: d.model.getValue(monaco.editor.EndOfLinePreference.LF) });
+    // 정리하는 동안 더 쳤으면 그 글을 지킨다.
+    if (v && !d.closed && was === d.model.getAlternativeVersionId()) Editor.tidy(d, v.text.replaceAll('\r\n', '\n'));
+  } catch (e) { toast(`정리하지 못해 그대로 저장합니다: ${e}`, true); }
+}
 /** 에이전트가 고쳤는지 본다. 내가 고친 것이 없으면 새 내용으로 바꾸고, 있으면 알린다. */
 async function checkDoc(d = doc()) {
+  if (d?.kind === 'graph') return loadGraph(d, false);
   if (d?.kind !== 'file' || !['text', 'image'].includes(d.show) || d.saving || d.checking) return;
   d.checking = true;
   try {
@@ -591,7 +614,7 @@ async function reloadDoc(d) {
 async function openDiff(file) {
   const x = space();
   if (!x) return;
-  const old = docsOf(st.space).find(d => d.kind === 'diff');
+  const old = docsOf(st.space).find(d => d.id === 'diff');
   if (old?.notes.size) { // 메모를 단 diff는 그대로 두고 자리만 옮긴다.
     old.jump = file;
     return selectTab(old.id);
@@ -607,6 +630,7 @@ async function openDiff(file) {
 }
 
 function drawDoc(d) {
+  if (d.kind === 'graph') return drawGraph(d);
   if (d.kind === 'file') {
     const changed = d.show === 'text' && (d.comparing || st.changes?.list.some(f => `${st.changes.root}/${f.path}`.replaceAll('\\', '/') === d.path.replaceAll('\\', '/')));
     const edits = inEditor(d), modes = hasPreview(d);
@@ -641,7 +665,7 @@ function drawDoc(d) {
 const claudeTab = () => [currentTab(), ...tabsOf(st.space)].find(a => a?.tab === 'claude' && live(a));
 function diffHead(d) {
   const to = claudeTab(), n = d.notes.size;
-  return h('div.doc-head', {}, h('span.fill', {}, '줄을 누르면 메모를 달 수 있습니다'),
+  return h('div.doc-head', {}, h('span.fill', {}, d.commit ? `커밋 ${d.commit.id.slice(0, 7)} · ${d.commit.author} · 줄을 누르면 메모를 달 수 있습니다` : '줄을 누르면 메모를 달 수 있습니다'),
     h('button.btn.go', { disabled: !n || !to, onclick: () => sendNotes(d) }, !to ? '받을 Claude 탭이 없음' : n ? `메모 ${n}개 보내기` : '메모 없음'));
 }
 function diffSections(d) {
@@ -651,7 +675,7 @@ function diffSections(d) {
     count = { plus: h('span.plus'), minus: h('span.minus'), a: 0, r: 0 };
     const path = `${d.root}/${file}`.replaceAll('/', d.root.includes('\\') ? '\\' : '/');
     body = h('section', {}, h('h3', {}, fileIcon(file), file, count.plus, count.minus, h('span.fill'),
-      h('button.seg', { onclick: () => openFile(path, { comparing: true }) }, '나란히 보기'), h('button.seg', { onclick: () => openFile(path) }, '편집')));
+      !d.commit && h('button.seg', { onclick: () => openFile(path, { comparing: true }) }, '나란히 보기'), h('button.seg', { onclick: () => openFile(path) }, d.commit ? '지금 파일 열기' : '편집')));
     body.dataset.file = file;
     out.push(body);
   };
@@ -686,7 +710,7 @@ function note(d, i, row, focus = true) {
   if (focus) area.focus();
 }
 async function sendNotes(d) {
-  let body = 'diff를 보고 남긴 메모입니다. 반영해 주세요.\n';
+  let body = `${d.commit ? `커밋 ${d.commit.id.slice(0, 10)}의 diff` : 'diff'}를 보고 남긴 메모입니다. 반영해 주세요.\n`;
   for (const [i, text] of [...d.notes].sort((a, b) => a[0] - b[0])) {
     const l = d.lines[i];
     body += `\n${l.at[0]}:${l.at[1]}\n  코드: ${l.text}\n  메모: ${text}\n`;
@@ -864,8 +888,10 @@ async function settings() {
     text('shell', '터미널 셸', 'OS 기본값'),
   ];
   const checks = [flag('check-merged', 'PR 병합됨'), flag('check-ci', 'CI 실패'), flag('check-review', '리뷰 댓글'), flag('check-conflict', '충돌')];
-  dialog('설정', [h('div.two', {}, rows.map(r => r[2])), h('p.dim', {}, 'PR 자동 확인 (5분마다). 모두 끄면 gh를 스스로 부르지 않습니다.'), h('div.two', {}, checks.map(r => r[2]))],
+  const tidy = h('input', { type: 'checkbox', checked: load('tidy', false) });
+  dialog('설정', [h('div.two', {}, rows.map(r => r[2])), h('label.check', {}, tidy, '파일을 저장할 때 자동 정리 (프로젝트에 설치된 Prettier, Rust는 rustfmt)'), h('p.dim', {}, 'PR 자동 확인 (5분마다). 모두 끄면 gh를 스스로 부르지 않습니다.'), h('div.two', {}, checks.map(r => r[2]))],
     { ok: '저장', wide: true, submit: async () => {
+      store('tidy', tidy.checked);
       for (const [k, old, el] of [...rows, ...checks]) {
         const i = el.querySelector('input'), v = i.type === 'checkbox' ? i.checked : i.value.trim();
         if (String(v) === String(old)) continue;
@@ -895,6 +921,7 @@ const KEYS = [
   ['D', '변경 내용 (diff)', () => openDiff()], ['H', '에이전트 세션 기록', () => { st.view = 'sessions'; store('view', st.view); if (!st.panelOpen) togglePanel(); refresh(); loadSessions(); $('panel-head').querySelector('.find')?.focus(); }], ['O', '대시보드', toggleBoard], ['I', '받은 메시지', inbox],
   ['M', '메모', () => st.space && editSpace(st.space, 'memo')], ['P', '파일 빨리 열기', quickOpen], ['F', '파일 내용 검색', openSearch],
   ['G', '작업 (GitHub 이슈와 PR)', toggleTasks], ['R', 'PR 확인', () => st.space && showPr(st.space)],
+  ['S', '터미널에서 찾기 (파일을 보고 있으면 파일에서)', findHere], ['Y', 'Git 그래프', openGraph],
 ];
 function help() {
   dialog('단축키', h('div.keys', {}, [...KEYS.map(k => [keyName(k[0]), k[1]]), [`${keyName('↑ ↓')}`, 'worktree 전환'], [keyName('1-9'), 'worktree 바로 가기'],
@@ -919,7 +946,7 @@ addEventListener('keydown', e => {
   if (print && !MAC && typing !== main.area && typing !== aux.area) { e.preventDefault(); e.stopPropagation(); return quickOpen(); }
   if (e.key === 'Escape' && (st.board || showsDoc()) && !editing && !['TEXTAREA', 'INPUT'].includes(typing.tagName)) {
     e.preventDefault();
-    return st.board === 'tasks' && T.open ? closeTask() : st.board ? showPage(st.board) : closeDoc();
+    return !st.board && doc()?.kind === 'graph' && doc().sel ? selectCommit(doc(), null) : st.board === 'tasks' && T.open ? closeTask() : st.board ? showPage(st.board) : closeDoc();
   }
   let run;
   if (e.key === 'Tab' && e.ctrlKey) {

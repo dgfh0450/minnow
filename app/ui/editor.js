@@ -113,5 +113,19 @@ const Editor = {
     d.saved = d.model.getAlternativeVersionId();
     if (view) this.plain.restoreViewState(view);
   },
+  /** 정리한 글로 바꾼다. 달라진 줄만 고쳐 커서와 되돌리기를 지킨다. */
+  tidy(d, text) {
+    const old = d.model.getValue(monaco.editor.EndOfLinePreference.LF).split('\n'), now = text.split('\n');
+    let a = 0, b = 0;
+    while (a < old.length && a < now.length && old[a] === now[a]) a++;
+    if (a === old.length && a === now.length) return;
+    while (b < old.length - a && b < now.length - a && old[old.length - 1 - b] === now[now.length - 1 - b]) b++;
+    // 줄을 통째로 넣거나 뺄 때는 옆 줄 하나를 함께 바꾼다.
+    if (a + b === old.length || a + b === now.length) { if (a) a--; else if (b) b--; }
+    const end = old.length - b;
+    d.model.pushStackElement();
+    d.model.pushEditOperations([], [{ range: { startLineNumber: a + 1, startColumn: 1, endLineNumber: end, endColumn: d.model.getLineMaxColumn(end) }, text: now.slice(a, now.length - b).join('\n') }], () => null);
+    d.model.pushStackElement();
+  },
   fontSize() { this.active()?.updateOptions({ fontSize: main.size }); },
 };

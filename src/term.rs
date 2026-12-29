@@ -2,11 +2,12 @@
 use anyhow::Result;
 use ghostty_vt::{
     Event, RenderState, Terminal, TerminalOptions,
+    fmt::{Formatter, FormatterOptions},
     kitty::graphics::{ImageFormat, PlacementIterator, RustPngDecoder, set_png_decoder},
     render::{CellIterator, ImageIterator, RowIterator},
     screen::CellWide,
     style::{StyleColor, Underline},
-    terminal::{Mode, ScrollViewport},
+    terminal::{Mode, Point, PointCoordinate, ScrollViewport},
 };
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +88,9 @@ pub struct Frame {
     pub app_cursor: bool,
     pub mouse: bool,
     pub scrolled: usize,
+    /// 첫 줄이 지난 출력까지 합쳐 몇 번째 줄인지.
+    #[serde(default)]
+    pub top: usize,
     pub placed: Vec<Placed>,
     pub virtuals: Vec<Virtual>,
 }
@@ -95,6 +99,13 @@ pub struct Pixels {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct History {
+    pub rows: Vec<String>,
+    /// 다음 줄로 이어지는 줄.
+    pub wrapped: Vec<usize>,
 }
 
 #[derive(Default)]
@@ -172,6 +183,24 @@ impl Term {
         self.inner.scroll_viewport(ScrollViewport::Bottom);
     }
 
+    /// 이 줄이 화면 맨 위에 오게 한다.
+    pub fn scroll_to(&mut self, row: usize) {
+        self.inner.scroll_viewport(ScrollViewport::Row(row));
+    }
+
+    /// 지난 출력까지 모든 줄.
+    pub fn history(&self) -> Result<History> {
+        let text = Formatter::new(&self.inner, FormatterOptions::new().with_trim(true))?.format_alloc()?;
+        let rows: Vec<String> = String::from_utf8_lossy(&text).split('\n').map(|l| l.trim_end().replace(PLACEHOLDER, " ")).collect();
+        let mut wrapped = Vec::new();
+        for y in 0..rows.len().min(self.inner.total_rows()?) {
+            if self.inner.grid_ref(Point::Screen(PointCoordinate { x: 0, y: y as u32 }))?.row()?.is_wrapped()? {
+                wrapped.push(y);
+            }
+        }
+        Ok(History { rows, wrapped })
+    }
+
     pub fn bracketed_paste(&self) -> bool {
         self.inner.mode(Mode::BRACKETED_PASTE).unwrap_or(false)
     }
@@ -215,6 +244,7 @@ impl Term {
             app_cursor: self.inner.mode(Mode::DECCKM)?,
             mouse: self.inner.is_mouse_tracking()?,
             scrolled: (scrollbar.total.saturating_sub(scrollbar.len).saturating_sub(scrollbar.offset)) as usize,
+            top: scrollbar.offset as usize,
             ..Default::default()
         };
         let snap = self.render.update(&self.inner)?;
@@ -380,6 +410,26 @@ mod tests {
         assert_eq!(t.frame().scrolled, 3);
         t.scroll_to_bottom();
         assert_eq!(t.frame().scrolled, 0);
+    }
+
+    #[test]
+    fn history_rows() {
+        let mut t = term();
+        t.write("\r\n\r\n첫 줄\r\n".as_bytes());
+        t.write(format!("{}끝\r\n", "가나다라마".repeat(5)).as_bytes());
+        for i in 0..20 {
+            t.write(format!("n{i}\r\n").as_bytes());
+        }
+        let h = t.history().unwrap();
+        assert_eq!((h.rows[0].as_str(), h.rows[2].as_str(), h.rows[4].as_str(), &h.wrapped[..]), ("", "첫 줄", "가나다라마끝", &[3][..]));
+        let at = h.rows.iter().position(|r| r == "n7").unwrap();
+        t.scroll_to(at);
+        let f = t.frame();
+        assert_eq!((f.top, f.lines[0][0].t.trim_end()), (at, "n7"));
+        // 화면의 줄과 지난 출력의 줄 번호가 같다.
+        t.scroll_to_bottom();
+        let (top, text) = (t.frame().top, t.text());
+        assert_eq!(h.rows[top], text[0]);
     }
 
     #[test]

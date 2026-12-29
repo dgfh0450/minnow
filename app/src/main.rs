@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{connect, files, git, github, panel, platform, proto::*, sessions};
+use minnow::{connect, files, git, github, graph, panel, platform, proto::*, sessions, tidy};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
@@ -224,6 +224,27 @@ async fn original(path: PathBuf, base: Option<String>) -> Answer {
     background(move || Ok(panel::original(&path, base.as_deref())?.into())).await
 }
 
+/// `known`과 같은 상태면 null.
+#[tauri::command]
+async fn git_graph(cwd: PathBuf, pick: graph::Pick, skip: usize, limit: usize, known: Option<String>) -> Answer {
+    background(move || json(graph::log(&cwd, &pick, skip, limit, known.as_deref())?)).await
+}
+
+#[tauri::command]
+async fn git_commit(cwd: PathBuf, id: String) -> Answer {
+    background(move || json(graph::detail(&cwd, &id)?)).await
+}
+
+#[tauri::command]
+async fn git_commit_diff(cwd: PathBuf, id: String) -> Answer {
+    background(move || json(graph::diff(&cwd, &id)?)).await
+}
+
+#[tauri::command]
+async fn tidy_text(root: PathBuf, path: PathBuf, text: String) -> Answer {
+    background(move || json(tidy::tidy(&root, &path, &text)?)).await
+}
+
 #[tauri::command]
 async fn diff(cwd: PathBuf, base: Option<String>) -> Answer {
     background(move || Ok(serde_json::to_value(git::diff(&cwd, base.as_deref())?)?)).await
@@ -247,7 +268,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
             pick_folder, sessions, search_sessions, delete_session, branches, search_github, open_outside,
-            list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail
+            list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
+            git_graph, git_commit, git_commit_diff, tidy_text
         ])
         .run(tauri::generate_context!())
         .expect("창을 열지 못함");

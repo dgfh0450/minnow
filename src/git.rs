@@ -1,5 +1,6 @@
 //! `git` 명령 호출과 worktree.
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
@@ -8,14 +9,26 @@ use std::{
 use anyhow::{Context, Result, bail};
 
 pub fn git(cwd: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::platform::quiet(&mut Command::new("git"))
+    git_fed(cwd, args, None)
+}
+
+/// `input`을 표준 입력으로 넣는다. git이 입력을 다 읽은 뒤에 출력하는 명령에만 쓴다.
+pub fn git_fed(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String> {
+    let mut child = crate::platform::quiet(&mut Command::new("git"))
         .args(["-c", "core.quotepath=false"])
         .args(args)
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output()
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("git을 실행하지 못함")?;
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        // 먼저 끝난 git은 아래의 종료 코드로 알 수 있다.
+        let _ = pipe.write_all(text.as_bytes());
+    }
+    let out = child.wait_with_output()?;
     if !out.status.success() {
         bail!("git {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -208,7 +221,7 @@ pub struct DiffLine {
 
 pub fn diff(cwd: &Path, base: Option<&str>) -> Result<Vec<DiffLine>> {
     let root = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"])?.trim());
-    let text = git(&root, &["diff", "--no-color", "--no-ext-diff", base.unwrap_or("HEAD")])?;
+    let text = git(&root, &["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base.unwrap_or("HEAD")])?;
     let mut lines = parse_diff(&text);
     for file in git(&root, &["ls-files", "-z", "--others", "--exclude-standard"])?.split('\0').filter(|f| !f.is_empty()) {
         lines.push(DiffLine { text: format!("새 파일 {file}"), at: None });
@@ -226,7 +239,7 @@ pub fn diff(cwd: &Path, base: Option<&str>) -> Result<Vec<DiffLine>> {
     Ok(lines)
 }
 
-fn parse_diff(text: &str) -> Vec<DiffLine> {
+pub fn parse_diff(text: &str) -> Vec<DiffLine> {
     let (mut old_file, mut file) = (String::new(), String::new());
     let (mut old, mut new) = (0usize, 0usize);
     let (mut old_left, mut new_left) = (0usize, 0usize);

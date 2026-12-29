@@ -1452,6 +1452,21 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             })?;
             Value::Null
         }
+        Op::ScrollTo { agent, row } => {
+            d.update(|s| -> Result<()> {
+                if let Some(rt) = &mut s.find(&agent)?.rt {
+                    rt.term.scroll_to(row);
+                }
+                Ok(())
+            })?;
+            Value::Null
+        }
+        Op::History { agent } => {
+            let mut s = d.lock();
+            let h = s.find(&agent)?.rt.as_ref().context("실행 중이 아닌 탭")?.term.history()?;
+            drop(s);
+            serde_json::to_value(h)?
+        }
         Op::Image { agent, id } => {
             let mut s = d.lock();
             let rt = s.find(&agent)?.rt.as_ref().context("실행 중이 아닌 에이전트")?;

@@ -302,6 +302,9 @@ pub enum Op {
     /// 빌드 자리를 기다린다. 받은 자리는 이 연결이 끊길 때 돌려준다.
     Slot,
     Scroll { agent: String, delta: i32 },
+    /// 지난 출력까지 모든 글. 터미널 안에서 찾을 때 쓴다.
+    History { agent: String },
+    ScrollTo { agent: String, row: usize },
     Stop { agent: String },
     Resume { agent: String },
     Sleep { agent: String },

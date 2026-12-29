@@ -3,12 +3,14 @@ pub mod daemon;
 pub mod files;
 pub mod git;
 pub mod github;
+pub mod graph;
 pub mod panel;
 pub mod platform;
 pub mod proto;
 pub mod sessions;
 pub mod status;
 pub mod term;
+pub mod tidy;
 pub mod workspace;
 
 use std::{thread::sleep, time::Duration};

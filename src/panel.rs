@@ -82,6 +82,28 @@ pub struct Changes {
     pub list: Vec<Change>,
 }
 
+/// `git diff <revs>`에서 달라진 파일과 줄 수.
+pub fn compared(cwd: &Path, revs: &[&str]) -> Result<Vec<Change>> {
+    let diff = |how: &str| git(cwd, &[&["--no-optional-locks", "diff", "--no-ext-diff", "--no-renames", "-z", how], revs].concat());
+    let mut list = Vec::new();
+    let kinds = diff("--name-status")?;
+    let mut kinds = kinds.split('\0');
+    while let (Some(k), Some(path)) = (kinds.next().filter(|k| !k.is_empty()), kinds.next()) {
+        list.push(Change { path: path.into(), kind: k.chars().next().unwrap_or('M'), added: 0, removed: 0 });
+    }
+    let at: std::collections::HashMap<String, usize> = list.iter().enumerate().map(|(i, c)| (c.path.clone(), i)).collect();
+    for line in diff("--numstat")?.split('\0') {
+        let mut p = line.splitn(3, '\t');
+        if let (Some(a), Some(r), Some(path)) = (p.next(), p.next(), p.next())
+            && let Some(i) = at.get(path)
+        {
+            // 바이너리는 `-`로 온다.
+            (list[*i].added, list[*i].removed) = (a.parse().unwrap_or(0), r.parse().unwrap_or(0));
+        }
+    }
+    Ok(list)
+}
+
 /// `git::diff`와 같은 기준(worktree를 만들 때의 커밋, 없으면 HEAD)으로 센다.
 pub fn changes(cwd: &Path, base: Option<&str>) -> Result<Changes> {
     // 에이전트의 git 명령과 index.lock을 두고 다투지 않게 한다.
@@ -89,25 +111,9 @@ pub fn changes(cwd: &Path, base: Option<&str>) -> Result<Changes> {
     let root = crate::git::native(run(cwd, &["rev-parse", "--show-toplevel"])?.trim());
     let branch = crate::git::current_branch(cwd);
     let base = base.unwrap_or("HEAD");
-    let diff = |how: &str| run(&root, &["diff", "--no-ext-diff", "--no-renames", "-z", how, base]);
-    let mut list = Vec::new();
     // 커밋이 하나도 없으면 HEAD가 없다. 추적되지 않는 파일만 보여 준다.
-    if run(&root, &["rev-parse", "--verify", "--quiet", base]).is_ok() {
-        let kinds = diff("--name-status")?;
-        let mut kinds = kinds.split('\0');
-        while let (Some(k), Some(path)) = (kinds.next().filter(|k| !k.is_empty()), kinds.next()) {
-            list.push(Change { path: path.into(), kind: k.chars().next().unwrap_or('M'), added: 0, removed: 0 });
-        }
-        for line in diff("--numstat")?.split('\0') {
-            let mut p = line.splitn(3, '\t');
-            if let (Some(a), Some(r), Some(path)) = (p.next(), p.next(), p.next())
-                && let Some(c) = list.iter_mut().find(|c| c.path == path)
-            {
-                // 바이너리는 `-`로 온다.
-                (c.added, c.removed) = (a.parse().unwrap_or(0), r.parse().unwrap_or(0));
-            }
-        }
-    }
+    let known = run(&root, &["rev-parse", "--verify", "--quiet", base]).is_ok();
+    let mut list = if known { compared(&root, &[base])? } else { Vec::new() };
     for path in run(&root, &["ls-files", "-z", "--others", "--exclude-standard"])?.split('\0').filter(|p| !p.is_empty()) {
         let file = root.join(path);
         let small = file.metadata().is_ok_and(|m| m.is_file() && m.len() < MAX_COUNT);

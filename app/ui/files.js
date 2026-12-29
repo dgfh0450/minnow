@@ -81,8 +81,9 @@ const stopNaming = () => { tree.naming = null; drawPanel(); };
 async function startNaming(kind, dir, e) {
   if (!space()?.path) return;
   tree.naming = { kind, dir, path: e?.path, dirEntry: !!e?.dir, value: e?.name || '', fresh: true, id: Date.now() };
-  if (kind !== 'rename' && dir !== space().path && !st.open.has(dir)) { st.open.add(dir); await readPanel(true); }
+  // 폴더를 읽는 동안에도 바로 칠 수 있게 이름 칸부터 보인다.
   drawPanel();
+  if (kind !== 'rename' && dir !== space().path && !st.open.has(dir)) { st.open.add(dir); await readPanel(true); }
 }
 async function finishNaming(n) {
   const name = n.value.trim(), root = space()?.path;

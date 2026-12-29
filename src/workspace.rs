@@ -88,8 +88,13 @@ pub fn slug(s: &str) -> Option<String> {
 }
 
 /// 정해진 시간 안에 끝나지 않으면 프로세스를 끝내고 실패로 본다.
-pub fn output_within(mut cmd: Command, limit: Duration) -> Result<Vec<u8>> {
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+pub fn output_within(cmd: Command, limit: Duration) -> Result<Vec<u8>> {
+    output_fed(cmd, None, limit)
+}
+
+pub fn output_fed(mut cmd: Command, input: Option<String>, limit: Duration) -> Result<Vec<u8>> {
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     fn read(mut r: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
             let mut b = Vec::new();
@@ -99,6 +104,10 @@ pub fn output_within(mut cmd: Command, limit: Duration) -> Result<Vec<u8>> {
     }
     let out = read(child.stdout.take().context("출력 없음")?);
     let err = read(child.stderr.take().context("출력 없음")?);
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        // 읽으면서 쓰는 프로그램과 서로 기다리지 않게 따로 넣는다.
+        std::thread::spawn(move || std::io::Write::write_all(&mut pipe, text.as_bytes()));
+    }
     let end = Instant::now() + limit;
     let status = loop {
         if let Some(s) = child.try_wait()? {
