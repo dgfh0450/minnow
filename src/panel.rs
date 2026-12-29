@@ -10,7 +10,8 @@ use crate::git::git;
 
 /// 폴더 하나에서 보여 줄 항목 수. `node_modules`처럼 큰 폴더를 펼쳐도 멈추지 않게 한다.
 const MAX_ENTRIES: usize = 1000;
-const MAX_FILE: u64 = 5 * 1024 * 1024;
+const MAX_FILE: u64 = 10 * 1024 * 1024;
+const MAX_IMAGE: u64 = 30 * 1024 * 1024;
 /// 추적되지 않는 파일은 이보다 작을 때만 줄 수를 센다.
 const MAX_COUNT: u64 = 1024 * 1024;
 
@@ -113,6 +114,75 @@ pub struct File {
     pub readonly: bool,
 }
 
+/// 파일을 눌렀을 때 뷰어에 보여 줄 것. 읽지 못하면 오류로 돌려준다.
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "show", rename_all = "lowercase")]
+pub enum View {
+    Text(File),
+    /// 내용은 `image`로 따로 받는다.
+    Image { size: u64, version: String },
+    Binary { size: u64 },
+    Large { size: u64, limit: u64 },
+}
+
+pub fn image_type(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" | "apng" => "image/png",
+        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    })
+}
+
+pub fn view(path: &Path) -> Result<View> {
+    let size = file_size(path)?;
+    // SVG는 글로 열고, 미리보기에서만 그림으로 그린다.
+    let image = image_type(path).is_some_and(|t| t != "image/svg+xml");
+    let limit = if image { MAX_IMAGE } else { MAX_FILE };
+    if size > limit {
+        let mut head = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path)?, 8192), &mut head)?;
+        return Ok(if !image && head.contains(&0) { View::Binary { size } } else { View::Large { size, limit } });
+    }
+    let bytes = std::fs::read(path).context("파일을 읽지 못함")?;
+    if image {
+        return Ok(View::Image { size, version: version(&bytes) });
+    }
+    Ok(if bytes.contains(&0) { View::Binary { size } } else { View::Text(file(bytes)) })
+}
+
+pub fn image(path: &Path) -> Result<Vec<u8>> {
+    if image_type(path).is_none() {
+        bail!("그림 파일이 아님");
+    }
+    if file_size(path)? > MAX_IMAGE {
+        bail!("그림이 너무 큼");
+    }
+    std::fs::read(path).context("파일을 읽지 못함")
+}
+
+fn file_size(path: &Path) -> Result<u64> {
+    let meta = path.metadata().context("파일을 열지 못함")?;
+    if !meta.is_file() {
+        bail!("일반 파일이 아님");
+    }
+    Ok(meta.len())
+}
+
+fn file(bytes: Vec<u8>) -> File {
+    let version = version(&bytes);
+    match String::from_utf8(bytes) {
+        Ok(text) => File { text, version, readonly: false },
+        Err(e) => File { text: String::from_utf8_lossy(e.as_bytes()).into_owned(), version, readonly: true },
+    }
+}
+
 /// 저장하려는 파일이 연 뒤에 바뀌었다.
 pub const CHANGED: &str = "디스크에서 바뀐 파일";
 
@@ -122,22 +192,14 @@ fn version(bytes: &[u8]) -> String {
 
 /// 편집기에서 열 글 파일을 읽는다.
 pub fn open(path: &Path) -> Result<File> {
-    let meta = path.metadata().context("파일을 열지 못함")?;
-    if !meta.is_file() {
-        bail!("일반 파일이 아님");
-    }
-    if meta.len() > MAX_FILE {
-        bail!("5MB보다 커서 열지 않음");
+    if file_size(path)? > MAX_FILE {
+        bail!("너무 커서 열지 않음");
     }
     let bytes = std::fs::read(path).context("파일을 열지 못함")?;
     if bytes.contains(&0) {
         bail!("글 파일이 아님");
     }
-    let version = version(&bytes);
-    Ok(match String::from_utf8(bytes) {
-        Ok(text) => File { text, version, readonly: false },
-        Err(e) => File { text: String::from_utf8_lossy(e.as_bytes()).into_owned(), version, readonly: true },
-    })
+    Ok(file(bytes))
 }
 
 /// 지금 디스크에 있는 내용의 버전. 파일이 없으면 None.
@@ -209,6 +271,19 @@ mod tests {
         assert_eq!(names(&[dir.join("src")]), [("src".into(), 0), ("깊은".into(), 1), ("a.txt".into(), 0)]);
         std::fs::write(dir.join("bin"), [0, 1]).unwrap();
         assert!(open(&dir.join("bin")).is_err());
+        assert_eq!(view(&dir.join("bin")).unwrap(), View::Binary { size: 2 });
+        assert!(view(&dir.join("없음")).is_err() && view(&dir).is_err() && image(&dir.join("a.txt")).is_err());
+        assert!(matches!(view(&dir.join("a.txt")).unwrap(), View::Text(_)));
+        std::fs::write(dir.join("x.PNG"), [0, 1, 2]).unwrap();
+        assert!(matches!(view(&dir.join("x.PNG")).unwrap(), View::Image { size: 3, .. }));
+        assert_eq!(image(&dir.join("x.PNG")).unwrap(), [0, 1, 2]);
+        let big = std::fs::File::create(dir.join("big.log")).unwrap();
+        std::io::Write::write_all(&mut &big, b"text").unwrap();
+        // 뒤는 0으로 채워지지만 앞부분만 보고 고른다.
+        big.set_len(MAX_FILE + 1).unwrap();
+        assert_eq!(view(&dir.join("big.log")).unwrap(), View::Binary { size: MAX_FILE + 1 });
+        std::fs::write(dir.join("big.log"), vec![b'a'; MAX_FILE as usize + 1]).unwrap();
+        assert_eq!(view(&dir.join("big.log")).unwrap(), View::Large { size: MAX_FILE + 1, limit: MAX_FILE });
 
         let file = dir.join("a.txt");
         let first = open(&file).unwrap();

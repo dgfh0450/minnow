@@ -172,6 +172,39 @@ impl Group {
 }
 
 /// `npm`처럼 .cmd로 된 명령도 찾는다. Windows의 `Command`는 .exe만 찾는다.
+/// 기본 앱으로 열거나(`reveal`이면 폴더에서 보여 주거나) 브라우저로 주소를 연다.
+pub fn open_outside(target: &str, reveal: bool) -> Result<()> {
+    let web = target.starts_with("https://") || target.starts_with("http://");
+    if target.contains(['"', '\n', '\r']) || (web && target.contains(char::is_whitespace)) {
+        anyhow::bail!("열 수 없는 주소");
+    }
+    if !web && !Path::new(target).is_absolute() {
+        anyhow::bail!("열 수 없는 경로");
+    }
+    if !web && !Path::new(target).exists() {
+        anyhow::bail!("파일이 없음");
+    }
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("explorer.exe");
+        // 쉼표가 든 경로를 explorer가 나누지 않도록 늘 따옴표로 감싼다.
+        c.raw_arg(if reveal && !web { format!("/select,\"{target}\"") } else { format!("\"{target}\"") });
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+        if reveal && !web && cfg!(target_os = "macos") {
+            c.arg("-R");
+        }
+        c.arg(target);
+        c
+    };
+    cmd.stdin(Stdio::null()).spawn().context("열지 못함")?;
+    Ok(())
+}
+
 pub fn find_program(name: &str) -> PathBuf {
     #[cfg(windows)]
     if Path::new(name).extension().is_none() {

@@ -28,6 +28,11 @@ const ICONS = {
   refresh: 'M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4L20 15M20 20v-5h-5',
   right: 'M9 6l6 6-6 6', down: 'M6 9l6 6 6-6', file: 'M7 3h7l4 4v14H7zM14 3v4h4', folder: 'M3 6h6l2 2h10v11H3z',
   claude: 'M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', shell: 'M5 7l5 5-5 5M12 18h7',
+  history: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 2', sliders: 'M4 6h8M17 6h3M4 12h3M12 12h8M4 18h10M19 18h1M14.5 4v4M9.5 10v4M16.5 16v4',
+  issue: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1', pull: 'M6 8v13M6 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M18 16V9a3 3 0 0 0-3-3h-3M14 3.5L11.5 6 14 8.5M18 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',
+  github: 'M9 19c-4 1.300-4-2-6-2.5M15 21v-3.5c0-1 .1-1.400-.5-2 2.800-.3 5.500-1.400 5.500-6a4.600 4.600 0 0 0-1.300-3.200 4.200 4.200 0 0 0-.1-3.200s-1.100-.3-3.5 1.300a12 12 0 0 0-6.200 0C6.500 2.800 5.400 3.100 5.400 3.100a4.200 4.200 0 0 0-.1 3.200A4.600 4.600 0 0 0 4 9.500c0 4.600 2.700 5.700 5.500 6-.6.6-.6 1.200-.5 2V21',
+  spark: 'M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800zM19 16v5M16.500 18.500h5', pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
+  out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01', minus: 'M5 12h14',
   min: 'M5 12h14', max: 'M6 6h12v12H6z', fold: 'M6 9l6 6 6-6',
 };
 function icon(name) {
@@ -108,7 +113,7 @@ function send(op, args = {}) {
 const act = (op, args) => send(op, args).catch(e => { fail(e); return undefined; });
 const slow = (op, args = {}) => invoke('call_slow', { op: { op, ...args } });
 const NEW = { cwd: '', tab: 'claude', space: null, worktree: false, issue: null, branch: null, base: null, name: null, task: null,
-  model: null, permission_mode: null, mcp: null, plugins: null, worker: false };
+  model: null, permission_mode: null, mcp: null, plugins: null, worker: false, pr: null, resume: null, memo: null, skip_setup: false, gui: true };
 
 function connect() {
   const out = new Channel();
@@ -123,6 +128,16 @@ function connect() {
   [focused, sized] = [null, '']; // 새로 뜬 데몬은 볼 탭과 크기를 모른다.
   invoke('watch', { out });
   layout();
+}
+
+let myVersion = null;
+window.__TAURI__.app.getVersion().then(v => { myVersion = v; });
+/** 창만 새 버전이면 새 기능이 조용히 빠지므로 알리고, 사용자가 고르면 다시 켠다. */
+async function restartDaemon() {
+  const busy = st.agents.filter(a => live(a) && a.status !== 'sleeping');
+  const names = busy.map(a => `${nameOf(a)} (${LABEL[a.status]})`).join('\n');
+  if (!await ask('데몬을 새 버전으로 다시 켤까요?', `${busy.length ? `실행 중인 탭이 모두 끝납니다.\n\n${names}\n\nClaude 대화는 "이어서 열기"로 계속할 수 있지만, 하던 일과 터미널의 명령은 중단됩니다.` : '실행 중인 탭이 없습니다.'}`, '다시 켜기', busy.length > 0)) return;
+  await act('shutdown', { force: true });
 }
 
 const seen = new Map();
@@ -140,6 +155,7 @@ function snapshot(s) {
   if (call && !document.hasFocus()) win.requestUserAttention(2);
   inited = true;
   st.inbox = s.inbox;
+  st.old = !!myVersion && s.version !== myVersion;
   st.agents = s.agents;
   // 프로젝트가 처음 나온 순서대로 모은다.
   const groups = new Map();
@@ -153,7 +169,7 @@ function snapshot(s) {
     st.board = false;
     setTimeout(() => main.focus());
   }
-  if (!space()) st.space = st.spaces[0]?.id ?? null;
+  if (!space()) st.space = (st.spaces.find(x => !hiddenBy(x)) || st.spaces[0])?.id ?? null;
   const [m, x] = focused || [];
   if (s.screen?.agent === m || !m) main.show(s.screen?.frame ?? null, m);
   if (s.aux?.agent === x || !x) aux.show(s.aux?.frame ?? null, x);
@@ -162,6 +178,7 @@ function snapshot(s) {
   // 지워진 worktree의 문서는 함께 치운다.
   for (const id of Object.keys(st.docs)) if (!st.spaces.some(x => x.id === id)) { st.docs[id].forEach(d => d.kind === 'file' && Editor.close(d)); delete st.docs[id]; }
   readPanel(moved);
+  if (moved && st.view === 'sessions' && st.panelOpen) loadSessions();
   if (moved || Date.now() - docAt > 3000) { docAt = Date.now(); checkDoc(); }
 }
 
@@ -241,7 +258,7 @@ function toggleAux() {
 }
 async function closeTab(a) {
   if (live(a)) {
-    if (!await ask(`"${a.name}"을(를) 닫을까요?`, a.tab === 'claude' ? '실행 중인 Claude를 끝냅니다. 대화는 Claude Code에 남습니다.' : '실행 중인 명령도 함께 끝납니다.', '닫기', true)) return;
+    if (!await ask(`"${nameOf(a)}"을(를) 닫을까요?`, a.tab === 'claude' ? '실행 중인 Claude를 끝냅니다. 대화는 Claude Code에 남습니다.' : '실행 중인 명령도 함께 끝납니다.', '닫기', true)) return;
     if (await act('stop', { agent: a.id }) === undefined) return;
     // 끝난 뒤에야 목록에서 지울 수 있다.
     for (let i = 0; i < 50 && agent(a.id) && live(agent(a.id)); i++) await new Promise(r => setTimeout(r, 100));
@@ -295,7 +312,7 @@ function refresh() {
   drawStatus();
 }
 
-const kind = a => h(`span.kind${a.tab === 'claude' ? '' : '.shell'}`, { title: `${a.name}: ${LABEL[a.status]}` },
+const kind = a => h(`span.kind${a.tab === 'claude' ? '' : '.shell'}`, { title: `${nameOf(a)}: ${LABEL[a.status]}` },
   icon(a.tab === 'claude' ? 'claude' : 'shell'), h(`span.dot.${a.status}`));
 const urgent = list => [...list].sort((a, b) => URGENT.indexOf(a.status) - URGENT.indexOf(b.status))[0];
 
@@ -320,49 +337,10 @@ function drawChrome() {
   ]);
 }
 
-const matches = x => {
-  const q = st.filter.toLowerCase();
-  return !q || [x.title, project(x), x.branch, x.memo].some(s => s?.toLowerCase().includes(q));
-};
-function drawSide() {
-  const list = st.spaces.filter(matches).map(x => {
-    const tabs = tabsOf(x.id), top = urgent(tabs);
-    return {
-      id: x.id, key: projectKey(x), project: project(x), title: x.title, memo: x.memo, on: x.id === st.space && !st.board,
-      pr: x.pr && { n: x.pr.number, bad: x.pr.failed.length > 0 || x.pr.conflict, state: x.pr.state },
-      when: top && ago(top.since), top: top?.status, attention: x.id !== st.space && tabs.some(a => a.attention),
-      tabs: tabs.map(a => ({ id: a.id, name: a.name, tab: a.tab, status: a.status })), git: !!x.root,
-    };
-  });
-  part($('list'), list, () => {
-    const out = [h('div.section', {}, '프로젝트', iconButton('plus', `새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
-    let last;
-    for (const x of list) {
-      if (x.key !== last) {
-        last = x.key;
-        out.push(h('div.project', {}, h('span.badge', {}, [...x.project].filter(c => /[\p{L}\p{N}]/u.test(c)).slice(0, 2).join('').toUpperCase()),
-          h('span.name', {}, x.project),
-          x.git && iconButton('gear', '프로젝트 설정', () => projectSettings(x.key), '.small'),
-          iconButton('plus', '이 프로젝트에 새 작업', () => newWork(x.key), '.small')));
-      }
-      out.push(h(`button.card${x.on ? '.on' : ''}${x.attention ? '.attention' : ''}`,
-        { onclick: () => selectSpace(x.id), oncontextmenu: e => spaceMenu(e, x.id) },
-        h('div.top', {}, h('span.title', { title: x.title }, x.title), h('span.when', {}, x.when || ''),
-          h('span.icon.small.more', { role: 'button', title: '더 보기', onclick: e => { e.stopPropagation(); spaceMenu(e, x.id); } }, icon('more'))),
-        h('div.agents', {}, x.tabs.map(kind),
-          h(`span.word.${x.top || 'none'}`, {}, x.top ? LABEL[x.top] : '탭 없음'),
-          x.pr && h(`span.pr${x.pr.bad ? '.bad' : ''}`, {}, `#${x.pr.n}${x.pr.state === 'MERGED' ? ' 병합됨' : ''}`)),
-        x.memo && h('div.memo', { title: x.memo }, x.memo)));
-    }
-    if (!list.length) out.push(h('div.empty', {}, st.filter ? '맞는 worktree가 없습니다' : '아직 작업이 없습니다'));
-    return out;
-  });
-}
-
 function drawTabs() {
   const chosen = doc()?.id ?? currentTab()?.id;
   const docs = docsOf(st.space).map(d => ({ id: d.id, kind: d.kind, title: d.title, path: d.path, pinned: d.pinned, dirty: d.kind === 'file' && unsaved(d) }));
-  const list = tabsOf(st.space).map(a => ({ id: a.id, name: a.name, tab: a.tab, status: a.status, queued: a.queued }));
+  const list = tabsOf(st.space).map(a => ({ id: a.id, name: nameOf(a), title: a.title, named: a.named, tab: a.tab, status: a.status, queued: a.queued }));
   part($('tabs'), [list, docs, chosen, st.board, !!st.space], () => {
     if (st.board) return [h('div.tab.on', {}, h('span.title', {}, '대시보드'), iconButton('x', '닫기', toggleBoard, '.small'))];
     if (!st.space) return [];
@@ -391,12 +369,12 @@ function drawCenter() {
   // 화면이 없는 까닭과 다음에 할 일을 보여 준다.
   const blank = !a || !live(a) || a.status === 'sleeping' || a.status === 'preparing' || a.status === 'waiting';
   $('blank').hidden = !blank;
-  if (blank) part($('blank'), [a?.id, a?.status, a?.note, a?.last_message, a?.resumable, x?.id, x?.title], () => {
+  if (blank) part($('blank'), [a && nameOf(a), a?.id, a?.status, a?.note, a?.last_message, a?.resumable, x?.id, x?.title], () => {
     if (!x) return [h('h2', {}, '아직 작업이 없습니다'), h('p', {}, '저장소를 골라 지시를 적으면 worktree와 Claude가 준비됩니다.'),
       h('button.btn.go', { onclick: () => newWork() }, '새 작업')];
     if (!a) return [h('h2', {}, x.title), h('p', {}, x.path), h('div.row', {},
       h('button.btn.go', { onclick: () => openTab('claude') }, 'Claude 열기'), h('button.btn', { onclick: () => openTab('shell') }, '터미널 열기'))];
-    return [h('h2', {}, `${a.name} · ${LABEL[a.status]}`), a.note && h('pre', {}, a.note), a.last_message && h('pre', {}, a.last_message),
+    return [h('h2', {}, `${nameOf(a)} · ${LABEL[a.status]}`), a.note && h('pre', {}, a.note), a.last_message && h('pre', {}, a.last_message),
       (!live(a) || a.status === 'sleeping') && h('div.row', {},
         h('button.btn.go', { onclick: () => act('resume', { agent: a.id }) }, a.resumable ? '이어서 열기' : '다시 열기'),
         !live(a) && h('button.btn', { onclick: () => act('forget', { agent: a.id }) }, '탭 지우기'))];
@@ -414,13 +392,13 @@ function drawCenter() {
   $('blank').style.bottom = `${low}px`;
   $('doc').style.bottom = st.board ? 0 : `${low}px`;
   if (st.board) { Editor.want = null; Editor.leave(); return drawBoard(); }
-  if (doc()?.kind !== 'file') { Editor.want = null; Editor.leave(); }
+  if (!inEditor(doc())) { Editor.want = null; Editor.leave(); }
   if (showsDoc()) drawDoc(doc());
 }
 
 function drawBoard() {
   const list = st.spaces.map(x => ({ id: x.id, title: x.title, project: project(x), branch: x.branch, memo: x.memo, path: x.path, pr: prLine(x),
-    agents: st.agents.filter(a => a.space === x.id).map(a => ({ id: a.id, name: a.tab === 'aux' ? '보조 터미널' : a.name, tab: a.tab, status: a.status,
+    agents: st.agents.filter(a => a.space === x.id).map(a => ({ id: a.id, name: a.tab === 'aux' ? '보조 터미널' : nameOf(a), tab: a.tab, status: a.status,
       when: ago(a.since), said: a.note || a.last_message })) }));
   part($('doc'), ['board', list], () => [h('div.scroll', {}, h('div.board', {}, list.map(x =>
     h('button.tile', { onclick: () => selectSpace(x.id) }, h('h3', {}, x.title),
@@ -434,7 +412,8 @@ function drawStatus() {
   const a = currentTab(), claude = st.agents.filter(a => a.tab === 'claude');
   const counts = ['needs_approval', 'failed', 'working', 'idle'].map(s => [s, claude.filter(a => a.status === s).length]).filter(c => c[1]);
   const about = a && [a.id, LABEL[a.status], a.model, a.permission_mode, space()?.path].filter(Boolean).join(' · ');
-  part($('status'), [counts, about, a?.note], () => [
+  part($('status'), [counts, about, a?.note, st.old], () => [
+    st.old && h('button.old', { title: '새 기능을 모두 쓰려면 데몬을 다시 켜야 합니다', onclick: restartDaemon }, '데몬이 이전 버전입니다 · 다시 켜기'),
     h('span.fill', {}, about || '', a?.note && live(a) ? `  ${a.note}` : ''),
     ...counts.map(([s, n]) => h('span.item', {}, h(`span.dot.${s}`), `${LABEL[s]} ${n}`)),
   ]);
@@ -469,14 +448,21 @@ function drawPanel() {
   const x = space(), c = st.changes, list = c?.list || [];
   const sum = k => list.reduce((n, f) => n + f[k], 0);
   const pick = v => () => { st.view = v; store('view', v); drawPanel(); };
-  part($('panel-head'), [st.view, list.length, sum('added'), sum('removed'), c?.branch, x?.path], () => [
+  const old = st.view === 'sessions';
+  part($('panel-head'), [st.view, old && [H.scope, H.sort, H.group, H.hideEmpty], list.length, sum('added'), sum('removed'), c?.branch, x?.path], () => [
     h('div.bar', {}, h(`button.seg${st.view === 'files' ? '.on' : ''}`, { onclick: pick('files') }, icon('files'), '파일'),
       h(`button.seg${st.view === 'changes' ? '.on' : ''}`, { onclick: pick('changes') }, icon('branch'), `변경 ${list.length}`),
-      h('span.fill'), iconButton('refresh', '새로 고침', () => readPanel(true))),
-    h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, st.view === 'files' ? x?.path.split(/[\\/]/).pop() || '' : c?.branch || ''),
+      h(`button.seg${old ? '.on' : ''}`, { title: '에이전트 세션 기록', onclick: () => { pick('sessions')(); loadSessions(); } }, icon('history'), '기록'),
+      h('span.fill'), !old && iconButton('refresh', '새로 고침', () => readPanel(true))),
+    ...(old ? historyHead() : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, st.view === 'files' ? x?.path.split(/[\\/]/).pop() || '' : c?.branch || ''),
       st.view === 'changes' && list.length > 0 && [h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`),
-        h('button.seg', { onclick: () => openDiff() }, '모두 보기')]),
+        h('button.seg', { onclick: () => openDiff() }, '모두 보기')])]),
   ]);
+  if (old) {
+    // 경과 시간이 바뀌므로 분 단위로 다시 그린다.
+    return part($('panel-body'), ['sessions', st.space, H.at, H.loading && !H.data, H.error, H.query, H.searching, !!H.hits, H.scope, H.sort, H.group, H.hideEmpty, H.data?.sessions.length, [...H.open], [...H.folded],
+      st.agents.map(a => [a.session_id, a.status]), st.spaces.map(x => x.title), Math.floor(Date.now() / 60000)], historyBody);
+  }
   const root = (c?.root || '').replaceAll('\\', '/');
   part($('panel-body'), [st.view, st.view === 'files' ? st.rows : 0, list, st.picked, st.changesError, st.panelSpace], () => {
     if (!x) return [];
@@ -517,13 +503,18 @@ async function openFile(path, { comparing = false, pinned = false } = {}) {
     if (comparing && !old.comparing) toggleCompare(old);
     return;
   }
-  try {
-    const f = await invoke('read_file', { path });
-    const d = { id, kind: 'file', title: path.split(/[\\/]/).pop(), path, pinned, ...f, onedit: () => { d.pinned = true; drawTabs(); drawCenter(); } };
-    openDoc(d);
-    if (comparing) toggleCompare(d);
-  } catch (x) { fail(x); }
+  const d = { id, kind: 'file', title: path.split(/[\\/]/).pop(), path, pinned, show: 'loading', preview: true, onedit: () => { d.pinned = true; drawTabs(); drawCenter(); } };
+  const slowly = setTimeout(() => openDoc(d), 150); // 금방 읽히면 깜빡이지 않게 한다.
+  Object.assign(d, await readDoc(path));
+  clearTimeout(slowly);
+  if (d.closed) return;
+  if (docsOf(st.space).includes(d)) refresh(); else openDoc(d);
+  if (comparing && d.show === 'text') toggleCompare(d);
 }
+/** 읽지 못한 까닭도 뷰어에 보여 준다. */
+const readDoc = path => invoke('read_file', { path }).catch(e => ({ show: 'error', error: String(e) }));
+/** 편집기로 보는 문서인지. */
+const inEditor = d => d?.kind === 'file' && d.show === 'text' && (d.comparing || !(d.preview && hasPreview(d)));
 /** 고정하지 않은 미리 보기 탭은 다음에 여는 것으로 바뀐다. */
 function openDoc(d) {
   const list = st.docs[st.space] ||= [], at = list.findIndex(x => !x.pinned && !unsaved(x)), a = currentTab();
@@ -562,7 +553,7 @@ async function saveDoc(d = doc(), force = false) {
 }
 /** 에이전트가 고쳤는지 본다. 내가 고친 것이 없으면 새 내용으로 바꾸고, 있으면 알린다. */
 async function checkDoc(d = doc()) {
-  if (d?.kind !== 'file' || !d.model || d.saving || d.checking) return;
+  if (d?.kind !== 'file' || !['text', 'image'].includes(d.show) || d.saving || d.checking) return;
   d.checking = true;
   try {
     const now = await invoke('disk_version', { path: d.path });
@@ -575,11 +566,11 @@ async function checkDoc(d = doc()) {
   } catch { /* 쓰는 중이면 다음에 다시 본다 */ } finally { d.checking = false; }
 }
 async function reloadDoc(d) {
-  const f = await invoke('read_file', { path: d.path });
-  if (d.closed || !d.model) return;
-  const pinned = d.pinned;
-  Editor.replace(d, f.text);
-  Object.assign(d, { version: f.version, readonly: f.readonly, stale: null, pinned });
+  const f = await readDoc(d.path);
+  if (d.closed) return;
+  if (d.model && f.show === 'text') { Editor.replace(d, f.text); delete f.text; }
+  else if (d.model) { Editor.close(d); d.closed = false; }
+  Object.assign(d, f, { stale: null, loads: (d.loads || 0) + 1 });
   refresh();
 }
 async function openDiff(file) {
@@ -602,20 +593,25 @@ async function openDiff(file) {
 
 function drawDoc(d) {
   if (d.kind === 'file') {
-    const changed = d.comparing || st.changes?.list.some(f => `${st.changes.root}/${f.path}`.replaceAll('\\', '/') === d.path.replaceAll('\\', '/'));
+    const changed = d.show === 'text' && (d.comparing || st.changes?.list.some(f => `${st.changes.root}/${f.path}`.replaceAll('\\', '/') === d.path.replaceAll('\\', '/')));
+    const edits = inEditor(d), modes = hasPreview(d);
     // 편집기는 옮기면 포커스를 잃으므로 머리줄만 다시 그린다.
-    part($('doc'), ['file'], () => [h('div.doc-head'), Editor.box]);
+    if (edits) part($('doc'), ['file'], () => [h('div.doc-head'), Editor.box]);
+    else part($('doc'), ['view', d.id, d.show, d.error, d.version, d.loads, d.toc, d.model?.getAlternativeVersionId()], () => [h('div.doc-head'), viewerBody(d)]);
     const head = $('doc').firstChild;
     head.classList.toggle('warn', !!d.stale);
-    part(head, [d.id, d.stale, d.readonly, d.comparing, changed, unsaved(d)], () => {
+    part(head, [d.id, d.show, d.stale, d.readonly, d.comparing, d.preview, d.toc, changed, unsaved(d)], () => {
       const dirty = unsaved(d), warn = { changed: '디스크에서 파일이 바뀌었습니다', gone: '디스크에서 파일이 지워졌습니다' }[d.stale];
+      const view = v => () => { d.preview = v; if (d.comparing) toggleCompare(d); else refresh(); };
       return [h('span.fill', { title: d.path }, warn || (d.readonly ? `읽기 전용 (UTF-8이 아님) · ${d.path}` : d.path)),
-        d.stale === 'changed' && h('button.btn', { onclick: () => reloadDoc(d).catch(fail) }, '디스크 내용으로 바꾸기'),
-        warn && h('button.btn', { onclick: () => saveDoc(d, true) }, d.stale === 'gone' ? '다시 저장' : '내 내용으로 덮어쓰기'),
+        d.stale === 'changed' && h('button.btn', { onclick: () => reloadDoc(d) }, '디스크 내용으로 바꾸기'),
+        warn && d.model && h('button.btn', { onclick: () => saveDoc(d, true) }, d.stale === 'gone' ? '다시 저장' : '내 내용으로 덮어쓰기'),
+        modes && !edits && isMarkdown(d.path) && h(`button.btn${d.toc ? '.on' : ''}`, { onclick: () => { d.toc = !d.toc; refresh(); } }, '목차'),
+        modes && h('div.choice', {}, h(`button${edits && !d.comparing ? '.on' : ''}`, { onclick: view(false) }, '소스'), h(`button${edits ? '' : '.on'}`, { onclick: view(true) }, '미리보기')),
         changed && h(`button.btn${d.comparing ? '.on' : ''}`, { onclick: () => toggleCompare(d) }, d.comparing ? '비교 끄기' : '이전과 비교'),
         !warn && dirty && h('button.btn.go', { title: MAC ? '⌘S' : 'Ctrl+S', onclick: () => saveDoc(d) }, '저장')];
     });
-    if (Editor.want !== d || Editor.mode !== !!d.comparing) Editor.show(d, !document.querySelector('dialog')).then(drawTabs, fail);
+    if (edits && (Editor.want !== d || Editor.mode !== !!d.comparing)) Editor.show(d, !document.querySelector('dialog')).then(drawTabs, fail);
     return;
   }
   part($('doc'), ['diff', d.stamp, claudeTab()?.id], () => [diffHead(d), h('div.scroll.code.diff', {}, diffSections(d))]);
@@ -650,6 +646,7 @@ function diffSections(d) {
       if (t.startsWith('새 파일 ')) return start(t.slice(5));
       if (/^(index |--- |\+\+\+ |new file|deleted file|old mode|new mode|similarity)/.test(t)) return;
       if (!body) start('');
+      if (/^Binary files .* differ$/.test(t)) return body.append(h('div.l.hunk', {}, h('i'), '바이너리 파일이 변경됨'));
       return body.append(h('div.l.hunk', {}, h('i'), t));
     }
     const s = t[0] === '+' ? 'add' : t[0] === '-' ? 'del' : 'same';
@@ -689,7 +686,9 @@ async function sendNotes(d) {
 function menu(e, items) {
   e.preventDefault();
   const m = $('menu');
-  m.replaceChildren(...items.filter(i => i !== false && i !== undefined).map(i => i === '-' ? h('hr')
+  m.className = '';
+  m.onclick = m.onchange = null;
+  m.replaceChildren(...items.filter(i => i).map(i => i === '-' ? h('hr')
     : h(`button${i[3] ? '.danger' : ''}`, { onclick: () => { m.hidden = true; i[1](); } }, i[0], h('kbd', {}, i[2] || ''))));
   m.hidden = false;
   const r = m.getBoundingClientRect();
@@ -724,60 +723,6 @@ const ask = (title, text, ok, danger) => new Promise(done => {
 });
 const field = (label, el) => h('label', {}, label, el);
 
-async function newWork(from) {
-  const known = await act('projects') || {};
-  const roots = [...new Set([...st.spaces.map(x => projectKey(x)), ...Object.keys(known)])].filter(Boolean);
-  const cwd = h('input', { value: from || (space() ? projectKey(space()) : roots[0] || ''), placeholder: '저장소 폴더', spellcheck: false, onchange: () => check() });
-  const options = h('datalist', { id: 'roots' }, roots.map(r => h('option', { value: r })));
-  cwd.setAttribute('list', 'roots');
-  const task = h('textarea', { placeholder: 'Claude에게 시킬 일. 이름과 브랜치는 이 내용을 보고 짓습니다. (비워도 됩니다)' });
-  const where = h('input', { spellcheck: false });
-  const whereRow = field('worktree를 둘 폴더 (이 프로젝트에서 처음이라 한 번만 묻습니다)', where);
-  const name = h('input', { placeholder: '자동' }), branch = h('input', { placeholder: '자동', spellcheck: false }), issue = h('input', { inputMode: 'numeric', placeholder: '없음' });
-  let place = 'worktree', info = null, checking = 0;
-  const tree = h('button', { onclick: () => { place = 'worktree'; draw(); } }, '새 worktree');
-  const here = h('button', { onclick: () => { place = 'here'; draw(); } }, '이 폴더에서');
-  const more = h('div.two', {}, field('브랜치', branch), field('GitHub 이슈 번호', issue));
-  const draw = () => {
-    tree.disabled = !info;
-    if (!info) place = 'here';
-    tree.classList.toggle('on', place === 'worktree');
-    here.classList.toggle('on', place === 'here');
-    more.hidden = place === 'here';
-    whereRow.hidden = place === 'here' || !info || info.registered;
-  };
-  const check = async () => {
-    const n = ++checking, had = info;
-    let v = null;
-    try { if (cwd.value.trim()) v = await send('project', { cwd: cwd.value.trim(), set: null }); } catch { /* Git 저장소가 아니다 */ }
-    if (n !== checking) return;
-    info = v;
-    if (v) { where.value = v.project.worktrees; if (!had) place = 'worktree'; }
-    draw();
-  };
-  await check();
-  dialog('새 작업', [
-    field('프로젝트', h('div.row', {}, cwd, options, h('button.btn', { onclick: async () => {
-      const p = await invoke('pick_folder').catch(fail);
-      if (p) { cwd.value = p; check(); }
-    } }, '찾기'))),
-    field('지시', task), h('div.choice', {}, tree, here), whereRow, field('이름', name), more,
-  ], { ok: '만들기', submit: async () => {
-    await check();
-    const text = el => el.value.trim() || null;
-    const wt = place === 'worktree', no = wt && text(issue)?.replace(/^#/, '');
-    if (!text(cwd)) { toast('프로젝트 폴더를 고르세요', true); return false; }
-    if (no && !/^\d+$/.test(no)) { toast('이슈 번호는 숫자여야 합니다', true); return false; }
-    if (wt && !info.registered) {
-      const set = { worktrees: text(where), setup: null, install: null, copy: null };
-      if (await act('project', { cwd: text(cwd), set }) === undefined) return false;
-    }
-    const v = await act('new', { ...NEW, cwd: text(cwd), worktree: wt, task: text(task), name: text(name), branch: wt ? text(branch) : null, issue: no ? +no : null });
-    if (!v) return false;
-    st.want = v.id;
-  } });
-}
-
 async function projectSettings(root) {
   const v = await act('project', { cwd: root, set: null });
   if (!v) return;
@@ -803,7 +748,7 @@ function editSpace(id, what) {
 async function removeWorktree(id) {
   const x = st.spaces.find(x => x.id === id);
   if (!x.linked) return toast('원래 저장소나 일반 폴더는 지우지 않습니다', true);
-  const running = st.agents.filter(a => a.space === id && live(a)).map(a => a.name);
+  const running = st.agents.filter(a => a.space === id && live(a)).map(nameOf);
   if (!await ask('worktree를 지울까요?', `${x.title}\n${x.path}\n\n폴더 전체를 지우고 브랜치는 남깁니다.${running.length ? `\n먼저 끝낼 탭: ${running.join(', ')}` : ''}`, '지우기', true)) return;
   const lost = docsOf(id).filter(d => d.kind === 'file' && unsaved(d)).map(d => d.title);
   if (lost.length && !await ask('저장하지 않은 파일이 있습니다', `${lost.join(', ')}\n\n고친 내용을 버릴까요?`, '버리기', true)) return;
@@ -824,6 +769,8 @@ function spaceMenu(e, id) {
     ['Claude 탭 열기', () => { selectSpace(id); openTab('claude'); }], ['터미널 탭 열기', () => { selectSpace(id); openTab('shell'); }], '-',
     ['이름 바꾸기', () => editSpace(id, 'title')], ['메모', () => editSpace(id, 'memo'), keyName('M')],
     ['PR 확인', () => showPr(id), keyName('P')],
+    x.pr && ['PR을 브라우저에서 열기', () => openWeb(x.pr.url)],
+    ['폴더 열기', () => invoke('open_outside', { target: x.path, reveal: false }).catch(fail)], ['경로 복사', () => copyText(x.path)],
     '-', x.linked ? ['worktree 삭제', () => removeWorktree(id), '', true]
       : ['목록에서 지우기', () => act('forget_space', { space: id }), '', true],
   ]);
@@ -834,8 +781,18 @@ function tabMenu(e, id) {
     live(a) ? ['중지', () => act('stop', { agent: id })] : [a.resumable ? '이어서 열기' : '다시 열기', () => act('resume', { agent: id })],
     claude && live(a) && ['재우기 (메시지가 오면 깨어남)', () => act('sleep', { agent: id })],
     claude && a.queued > 0 && ['밀린 메시지 지금 전달', () => act('deliver', { agent: id })],
+    '-', ['제목 변경', () => renameTab(a)], claude && a.session_id && ['세션 ID 복사', () => copyText(a.session_id)],
     '-', ['탭 닫기', () => closeTab(a), keyName('W'), true],
   ]);
+}
+
+function renameTab(a) {
+  const input = h('input', { value: nameOf(a) });
+  dialog('탭 제목 변경', [input, h('p.dim', {}, a.tab === 'claude' ? '비우면 대화 제목을 따릅니다.' : '비우면 원래 이름을 씁니다.')], { ok: '저장', submit: () => {
+    // 고치지 않고 저장하면 자동 제목을 그대로 둔다.
+    if (input.value.trim() !== nameOf(a)) return act('rename', { agent: a.id, name: input.value });
+  } });
+  input.select();
 }
 
 function prLine(x) {
@@ -865,7 +822,7 @@ const FROM = { question: '질문', done: '완료 보고', notice: '알림' };
 async function inbox() {
   const mail = await act('inbox', { mark_read: true });
   if (!mail) return;
-  const name = id => agent(id)?.name || st.spaces.find(x => x.id === id)?.title || id;
+  const name = id => (agent(id) ? nameOf(agent(id)) : null) || st.spaces.find(x => x.id === id)?.title || id;
   dialog('받은 메시지', mail.length ? mail.slice().reverse().map(m => {
     const waits = m.kind === 'question' && !m.answered, reply = waits && h('textarea', { placeholder: '답 (Ctrl+Enter로 보내기)' });
     const answer = async () => {
@@ -918,7 +875,7 @@ const KEYS = [
   ['W', '탭 닫기', () => { if (showsDoc()) closeDoc(); else if (currentTab()) closeTab(currentTab()); }],
   ['J', '보조 터미널 열기·접기', toggleAux], ['U', '위 탭과 보조 터미널 사이 이동', () => (document.activeElement === main.area && !$('aux').hidden ? aux : main).focus()],
   ['B', '왼쪽 목록', toggleSide], ['L', '오른쪽 패널', togglePanel], ['K', '검색', () => { if (!st.sideOpen) toggleSide(); $('search').select(); }],
-  ['D', '변경 내용 (diff)', () => openDiff()], ['O', '대시보드', toggleBoard], ['I', '받은 메시지', inbox],
+  ['D', '변경 내용 (diff)', () => openDiff()], ['H', '에이전트 세션 기록', () => { st.view = 'sessions'; store('view', st.view); if (!st.panelOpen) togglePanel(); refresh(); loadSessions(); $('panel-head').querySelector('.find')?.focus(); }], ['O', '대시보드', toggleBoard], ['I', '받은 메시지', inbox],
   ['M', '메모', () => st.space && editSpace(st.space, 'memo')], ['P', 'PR 확인', () => st.space && showPr(st.space)],
 ];
 function help() {
@@ -947,7 +904,7 @@ addEventListener('keydown', e => {
     const ids = [...tabsOf(st.space), ...docsOf(st.space)].map(a => a.id);
     run = () => step(ids, doc()?.id ?? currentTab()?.id, e.shiftKey ? -1 : 1, selectTab);
   } else if (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.altKey) {
-    const ids = st.spaces.map(x => x.id), digit = /^Digit([1-9])$/.exec(e.code);
+    const ids = shownSpaces(), digit = /^Digit([1-9])$/.exec(e.code);
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') run = () => step(ids, st.space, e.code === 'ArrowDown' ? 1 : -1, id => selectSpace(id));
     else if (digit) run = () => ids[digit[1] - 1] && selectSpace(ids[digit[1] - 1]);
     else if (e.code === 'Equal' || e.code === 'Minus' || e.code === 'Digit0') run = () => fontSize({ Equal: 1, Minus: -1 }[e.code] || 0);
@@ -989,7 +946,7 @@ grip($('aux-bar'), 'aux-h', e => $('work').getBoundingClientRect().bottom - e.cl
 $('search').addEventListener('input', e => { st.filter = e.target.value; drawSide(); });
 $('search').addEventListener('keydown', e => {
   if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-  const first = st.spaces.find(matches);
+  const first = sideGroups()[0]?.spaces[0];
   e.target.value = st.filter = '';
   drawSide();
   if (e.key === 'Enter' && first) selectSpace(first.id); else main.focus();
@@ -1000,9 +957,9 @@ window.__TAURI__.event.listen('tauri://drag-drop', e => {
   const text = (e.payload.paths || []).map(p => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
   if (text) (document.activeElement === aux.area ? aux : main).on.paste(text + ' ');
 });
-addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea, .text, .code')) e.preventDefault(); });
+addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea, .text, .code, .md')) e.preventDefault(); });
 matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { for (const t of [main, aux]) { t.measure(); t.redraw(); } layout(); });
-setInterval(() => { if (!document.hidden) { drawSide(); if (st.board) drawBoard(); } }, 20000);
+setInterval(() => { if (!document.hidden) { drawSide(); if (st.board) drawBoard(); if (st.view === 'sessions') drawPanel(); } }, 20000);
 document.documentElement.classList.toggle('mac', MAC);
 
 addEventListener('focus', () => checkDoc());
@@ -1011,6 +968,8 @@ win.onCloseRequested(async e => {
   if (lost.length && !await ask('저장하지 않은 파일이 있습니다', `${lost.join(', ')}\n\n고친 내용을 버리고 창을 닫을까요? 에이전트는 계속 실행됩니다.`, '버리고 닫기', true)) e.preventDefault();
 });
 
+Object.assign(H, load('history', {}));
+if (st.view === 'sessions' && st.panelOpen) loadSessions();
 refresh();
 connect();
 main.focus();

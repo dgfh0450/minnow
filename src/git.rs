@@ -59,6 +59,56 @@ pub fn worktrees(cwd: &Path) -> Result<Vec<Worktree>> {
     Ok(list)
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Branch {
+    pub name: String,
+    /// 원격에만 있으면 `origin/이름`.
+    pub remote: Option<String>,
+    pub at: u64,
+}
+
+/// 최근에 커밋한 순서의 브랜치. 로컬에 있는 것은 원격 쪽을 뺀다.
+pub fn branches(cwd: &Path) -> Result<Vec<Branch>> {
+    let text = git(cwd, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:unix)", "refs/heads", "refs/remotes"])?;
+    let rows: Vec<(&str, u64)> =
+        text.lines().filter_map(|l| l.split_once('\t')).map(|(r, t)| (r, t.parse().unwrap_or(0))).collect();
+    let mut seen: std::collections::HashSet<&str> = rows.iter().filter_map(|r| r.0.strip_prefix("refs/heads/")).collect();
+    let mut out = Vec::new();
+    for (r, at) in rows {
+        if let Some(name) = r.strip_prefix("refs/heads/") {
+            out.push(Branch { name: name.into(), remote: None, at });
+        } else if let Some((full, name)) = r.strip_prefix("refs/remotes/").and_then(|f| Some((f, f.split_once('/')?.1)))
+            && name != "HEAD"
+            && seen.insert(name)
+        {
+            out.push(Branch { name: name.into(), remote: Some(full.into()), at });
+        }
+    }
+    Ok(out)
+}
+
+/// PR의 커밋을 받아 worktree를 만들 브랜치와 시작점을 돌려준다.
+pub fn fetch_pr(cwd: &Path, number: u64, branch: &str, fork: bool) -> Result<(String, Option<String>)> {
+    let remotes = git(cwd, &["remote"])?;
+    let remote = remotes.lines().find(|r| *r == "origin").or(remotes.lines().next()).context("원격 저장소가 없음")?;
+    if remote.starts_with('-') {
+        bail!("쓸 수 없는 원격 이름: {remote}");
+    }
+    // fork의 브랜치 이름은 `main`일 수도 있어 그대로 쓰지 않는다.
+    let local = if fork { format!("pr-{number}") } else { branch.to_string() };
+    git(cwd, &["check-ref-format", "--branch", &local]).context("잘못된 브랜치 이름")?;
+    if git(cwd, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{local}")]).is_ok() {
+        return Ok((local, None));
+    }
+    let (from, to) = if fork {
+        (format!("refs/pull/{number}/head"), format!("refs/heads/{local}"))
+    } else {
+        (format!("refs/heads/{branch}"), format!("refs/remotes/{remote}/{branch}"))
+    };
+    git(cwd, &["fetch", "--quiet", remote, &format!("+{from}:{to}")])?;
+    Ok((local, (!fork).then_some(to)))
+}
+
 pub struct Created {
     pub path: PathBuf,
     pub branch: String,

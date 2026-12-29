@@ -30,7 +30,7 @@ fn gh(cwd: &Path, args: &[&str]) -> Result<Value> {
     let program = std::env::var_os("MINNOW_GH").unwrap_or_else(|| platform::find_program("gh").into());
     let mut cmd = Command::new(program);
     workspace::clean_env(&mut cmd);
-    cmd.args(args).current_dir(cwd).env("GH_PROMPT_DISABLED", "1");
+    platform::quiet(&mut cmd).args(args).current_dir(cwd).env("GH_PROMPT_DISABLED", "1");
     let out = workspace::output_within(cmd, Duration::from_secs(30)).context("gh 호출 실패")?;
     Ok(serde_json::from_slice(&out)?)
 }
@@ -87,6 +87,77 @@ pub fn issue(cwd: &Path, number: u64) -> Result<Issue> {
     let v = gh(cwd, &["issue", "view", &number.to_string(), "--json", "title,body,url"])?;
     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
     Ok(Issue { title: s("title"), body: s("body"), url: s("url") })
+}
+
+/// 새 worktree를 만들 때 고르는 이슈나 PR.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Item {
+    pub number: u64,
+    pub title: String,
+    pub pr: bool,
+    /// OPEN, CLOSED, MERGED
+    pub state: String,
+    pub url: String,
+    pub updated: String,
+    pub branch: Option<String>,
+}
+
+const ITEM: &str = "number,title,state,url,updatedAt";
+
+fn item(v: &Value) -> Item {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    Item {
+        number: v["number"].as_u64().unwrap_or(0),
+        title: s("title"),
+        // `gh issue view`는 PR 번호도 받는다.
+        pr: s("url").contains("/pull/"),
+        state: s("state"),
+        url: s("url"),
+        updated: s("updatedAt"),
+        branch: v["headRefName"].as_str().map(str::to_string),
+    }
+}
+
+/// 이슈와 PR을 찾는다. 비우면 최근의 열린 것, 숫자면 그 번호.
+pub fn search(cwd: &Path, query: &str) -> Result<Vec<Item>> {
+    let query = query.trim();
+    if !query.is_empty() && query.bytes().all(|b| b.is_ascii_digit()) {
+        return match gh(cwd, &["issue", "view", query, "--json", ITEM]) {
+            Ok(v) => Ok(vec![item(&v)]),
+            Err(e) if format!("{e:#}").contains("Could not resolve") => Ok(Vec::new()),
+            Err(e) => Err(e),
+        };
+    }
+    let find = format!("--search={query}");
+    let filter = if query.is_empty() { ["--state=open", "--limit=100"] } else { ["--state=all", "--limit=20"] };
+    let list = |kind: &str, fields: &str| -> Result<Vec<Item>> {
+        let mut args = vec![kind, "list", filter[0], filter[1], "--json", fields];
+        if !query.is_empty() {
+            args.push(&find);
+        }
+        Ok(gh(cwd, &args)?.as_array().map(|a| a.iter().map(item).collect()).unwrap_or_default())
+    };
+    let (issues, prs) = std::thread::scope(|s| {
+        let prs = s.spawn(|| list("pr", &format!("{ITEM},headRefName")));
+        (list("issue", ITEM), prs.join().unwrap_or_else(|_| Ok(Vec::new())))
+    });
+    let mut all = issues?;
+    all.extend(prs?);
+    all.sort_by(|a, b| b.updated.cmp(&a.updated));
+    Ok(all)
+}
+
+pub struct PrHead {
+    pub pr: Pr,
+    pub body: String,
+    /// 다른 저장소(fork)에서 온 PR.
+    pub fork: bool,
+}
+
+pub fn pr_head(cwd: &Path, number: u64) -> Result<PrHead> {
+    let v = gh(cwd, &["pr", "view", &number.to_string(), "--json", &format!("{FIELDS},isCrossRepository,body")])?;
+    let fork = v["isCrossRepository"].as_bool().unwrap_or(true);
+    Ok(PrHead { pr: parse(&v), body: v["body"].as_str().unwrap_or("").into(), fork })
 }
 
 /// 켜 둔 항목 중 새로 생긴 일만 알린다.

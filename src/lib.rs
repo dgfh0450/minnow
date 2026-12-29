@@ -5,6 +5,7 @@ pub mod github;
 pub mod panel;
 pub mod platform;
 pub mod proto;
+pub mod sessions;
 pub mod status;
 pub mod term;
 pub mod workspace;

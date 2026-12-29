@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{connect, git, panel, proto::*};
+use minnow::{connect, git, github, panel, platform, proto::*, sessions};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
@@ -118,7 +118,45 @@ async fn changes(cwd: PathBuf, base: Option<String>) -> Answer {
 
 #[tauri::command]
 async fn read_file(path: PathBuf) -> Answer {
-    background(move || Ok(serde_json::to_value(panel::open(&path)?)?)).await
+    background(move || Ok(serde_json::to_value(panel::view(&path)?)?)).await
+}
+
+/// 그림은 JSON으로 바꾸지 않고 바이트 그대로 보낸다.
+#[tauri::command]
+async fn read_image(path: PathBuf) -> Result<tauri::ipc::Response, String> {
+    let bytes = spawn_blocking(move || panel::image(&path)).await.map_err(|e| e.to_string())?;
+    bytes.map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn sessions(limit: usize) -> Answer {
+    background(move || Ok(serde_json::to_value(sessions::list(limit)?)?)).await
+}
+
+#[tauri::command]
+async fn search_sessions(query: String, limit: usize) -> Answer {
+    background(move || Ok(serde_json::to_value(sessions::search(&query, limit)?)?)).await
+}
+
+#[tauri::command]
+async fn delete_session(path: PathBuf) -> Answer {
+    background(move || sessions::delete(&path).map(|()| Value::Null)).await
+}
+
+#[tauri::command]
+async fn branches(cwd: PathBuf) -> Answer {
+    background(move || Ok(serde_json::to_value(git::branches(&cwd)?)?)).await
+}
+
+/// 사용자가 새 작업 창에 입력했을 때만 부른다.
+#[tauri::command]
+async fn search_github(cwd: PathBuf, query: String) -> Answer {
+    background(move || Ok(serde_json::to_value(github::search(&cwd, &query)?)?)).await
+}
+
+#[tauri::command]
+async fn open_outside(target: String, reveal: bool) -> Answer {
+    background(move || platform::open_outside(&target, reveal).map(|()| Value::Null)).await
 }
 
 #[tauri::command]
@@ -157,7 +195,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            call, call_slow, focus, watch, tree, changes, read_file, disk_version, save_file, original, diff, pick_folder
+            call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
+            pick_folder, sessions, search_sessions, delete_session, branches, search_github, open_outside
         ])
         .run(tauri::generate_context!())
         .expect("창을 열지 못함");

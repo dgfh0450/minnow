@@ -5,7 +5,7 @@
 """
 import base64, json, os, socket, struct, subprocess, sys, time, urllib.request
 PORT = 9333
-env = {k: v for k, v in os.environ.items() if not k.startswith(("ORCA_", "CLAUDE"))}
+env = {k: v for k, v in os.environ.items() if k == "CLAUDE_CONFIG_DIR" or not k.startswith(("ORCA_", "CLAUDE"))}
 env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={PORT}"
 # 쓰고 있는 앱과 설정, 브라우저 프로세스가 섞이지 않게 한다.
 env["WEBVIEW2_USER_DATA_FOLDER"] = os.path.join(os.environ.get("OUT", os.getcwd()), "webview")

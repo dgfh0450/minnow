@@ -86,6 +86,11 @@ pub struct Space {
     pub pr: Option<Pr>,
     pub pr_at: u64,
     pub pr_error: Option<String>,
+    /// 이 이슈로 만든 worktree.
+    pub issue: Option<u64>,
+    /// 창이 아니라 명령으로 만들었는지.
+    #[serde(default)]
+    pub cli: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -140,6 +145,21 @@ pub struct AgentInfo {
     pub plugins: Option<String>,
     #[serde(default)]
     pub pid: Option<u32>,
+    /// 대화 제목. Claude가 지은 것이 없으면 첫 메시지에서 가져온다.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// 사용자가 `name`을 직접 정했으면 제목보다 먼저 보여 준다.
+    #[serde(default)]
+    pub named: bool,
+    /// 지금 세션이 쓰는 모델.
+    #[serde(default)]
+    pub using: Option<String>,
+}
+
+impl AgentInfo {
+    pub fn shown_name(&self) -> &str {
+        self.title.as_deref().filter(|_| !self.named).unwrap_or(&self.name)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +212,17 @@ pub struct NewAgent {
     pub mcp: Option<String>,
     pub plugins: Option<String>,
     pub worker: bool,
+    /// 이 PR의 브랜치로 새 worktree를 만든다.
+    pub pr: Option<u64>,
+    /// 이 대화를 이어서 연다.
+    pub resume: Option<String>,
+    pub memo: Option<String>,
+    /// 자동 설치와 준비 명령을 건너뛴다.
+    #[serde(default)]
+    pub skip_setup: bool,
+    /// 창에서 만들었는지.
+    #[serde(default)]
+    pub gui: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -208,6 +239,9 @@ pub struct HookEvent {
     pub model: Option<String>,
     /// 백그라운드 작업이나 세션 예약이 남아 있어 프로세스를 끝내면 안 됨.
     pub background: bool,
+    /// UserPromptSubmit의 앞부분.
+    #[serde(default)]
+    pub prompt: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -285,6 +319,8 @@ pub enum Op {
     /// 표시 이름이나 메모를 바꾼다.
     EditSpace { space: String, title: Option<String>, memo: Option<String> },
     ForgetSpace { space: String },
+    /// 탭 이름을 바꾼다. 비우면 대화 제목을 따른다.
+    Rename { agent: String, name: String },
     /// 사용자가 이 worktree의 탭으로 전환했다.
     Visit { space: String },
     /// PR을 지금 확인한다.
@@ -318,6 +354,9 @@ pub struct ScreenData {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// 데몬의 버전. 창만 새 버전일 때 알아챈다.
+    #[serde(default)]
+    pub version: String,
     pub rev: u64,
     pub screen_rev: (u64, u64),
     pub spaces: Vec<Space>,

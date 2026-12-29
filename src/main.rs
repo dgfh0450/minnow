@@ -200,6 +200,7 @@ fn hook() -> Result<()> {
         from_subagent: v["agent_id"].is_string(),
         permission_mode: s("permission_mode"),
         model: s("model"),
+        prompt: v["prompt"].as_str().map(|p| p.chars().take(600).collect()),
         background: ["background_tasks", "session_crons"].iter().any(|k| v[k].as_array().is_some_and(|a| !a.is_empty())),
     };
     Client::new(platform::connect(&platform::home()?)?).call(Op::Hook { run, event })?;
@@ -269,6 +270,7 @@ fn new_op(a: NewArgs, task: Option<String>, worker: bool) -> Result<Op> {
         mcp: a.mcp.map(|m| mcp_path(m, &cwd2)),
         plugins: a.plugins,
         worker,
+        ..Default::default()
     }))
 }
 
@@ -327,7 +329,7 @@ fn mem() -> Result<()> {
     for a in agents {
         let (sum, n) = a.pid.map_or((0, 0), tree);
         total += sum;
-        println!("{:>8.1} MB  {} {} ({}, 프로세스 {n}개)", mb(sum), a.id, a.name, a.status.label());
+        println!("{:>8.1} MB  {} {} ({}, 프로세스 {n}개)", mb(sum), a.id, a.shown_name(), a.status.label());
     }
     println!("{:>8.1} MB  합계 (공유 메모리가 겹쳐 세어질 수 있음)", mb(total));
     Ok(())
@@ -387,12 +389,12 @@ fn run(cmd: Cmd) -> Result<()> {
                 println!("에이전트 없음");
             }
             for a in agents {
-                let role = a.coordinator.map(|c| format!("  worker of {c}")).unwrap_or_default();
+                let role = a.coordinator.as_ref().map(|c| format!("  worker of {c}")).unwrap_or_default();
                 let mail = if a.queued > 0 { format!("  메시지 {}", a.queued) } else { String::new() };
                 let branch = spaces.iter().find(|x| x.id == a.space).and_then(|x| x.branch.as_ref());
                 let branch = branch.map(|b| format!(" [{b}]")).unwrap_or_default();
-                let note = a.note.map(|n| format!("\n    {n}")).unwrap_or_default();
-                println!("{}  {}  {}{branch}  {}{role}{mail}{note}", a.id, a.status.label(), a.name, a.cwd.display());
+                let note = a.note.as_ref().map(|n| format!("\n    {n}")).unwrap_or_default();
+                println!("{}  {}  {}{branch}  {}{role}{mail}{note}", a.id, a.status.label(), a.shown_name(), a.cwd.display());
             }
             return Ok(());
         }

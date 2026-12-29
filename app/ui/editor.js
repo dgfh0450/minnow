@@ -85,6 +85,7 @@ const Editor = {
   close(d) {
     d.closed = true;
     if (this.doc === d) this.leave();
+    d.urls?.splice(0).forEach(u => URL.revokeObjectURL(u));
     d.model?.dispose();
     d.base?.dispose();
     d.model = d.base = null;
