@@ -131,6 +131,15 @@ function connect() {
   layout();
 }
 
+// 데스크톱 알림. 무엇을 언제 알릴지는 app/src/notify.rs가 정한다.
+const NOTIFY = { on: true, ask: true, done: true, sound: true };
+const setNotify = () => invoke('notify_set', { set: { ...NOTIFY, ...load('notify', {}) } }).catch(fail);
+setNotify();
+window.__TAURI__.event.listen('notice', ({ payload: id }) => {
+  const a = agent(id);
+  if (a) selectSpace(a.space, id); else if (id === 'inbox') document.querySelector('dialog') || inbox();
+});
+
 let myVersion = null;
 window.__TAURI__.app.getVersion().then(v => { myVersion = v; });
 /** 창만 새 버전이면 새 기능이 조용히 빠지므로 알리고, 사용자가 고르면 다시 켠다. */
@@ -888,10 +897,22 @@ async function settings() {
     text('shell', '터미널 셸', 'OS 기본값'),
   ];
   const checks = [flag('check-merged', 'PR 병합됨'), flag('check-ci', 'CI 실패'), flag('check-review', '리뷰 댓글'), flag('check-conflict', '충돌')];
-  const tidy = h('input', { type: 'checkbox', checked: load('tidy', false) });
-  dialog('설정', [h('div.two', {}, rows.map(r => r[2])), h('label.check', {}, tidy, '파일을 저장할 때 자동 정리 (프로젝트에 설치된 Prettier, Rust는 rustfmt)'), h('p.dim', {}, 'PR 자동 확인 (5분마다). 모두 끄면 gh를 스스로 부르지 않습니다.'), h('div.two', {}, checks.map(r => r[2]))],
+  const tidy = h('input', { type: 'checkbox', checked: load('tidy', false) }), now = { ...NOTIFY, ...load('notify', {}) };
+  const bell = Object.fromEntries(Object.keys(NOTIFY).map(k => [k, h('input', { type: 'checkbox', checked: now[k] })]));
+  const result = h('span.dim.fill', { role: 'status' });
+  const sync = () => { for (const k of ['ask', 'done', 'sound']) bell[k].disabled = !bell.on.checked; };
+  bell.on.addEventListener('change', sync);
+  sync();
+  const alarm = h('div.alarm', {}, h('div.two', {}, h('label.check', {}, bell.on, '데스크톱 알림'), h('label.check', {}, bell.sound, '알림음'), h('label.check', {}, bell.ask, '확인이나 답이 필요할 때'), h('label.check', {}, bell.done, '작업을 마치거나 실패했을 때')),
+    h('div.row', {}, h('button.btn', { type: 'button', onclick: async () => {
+      result.textContent = MAC ? '권한을 묻는 창이 뜨면 허용해 주세요…' : '';
+      try { await invoke('notify_test', { sound: bell.sound.checked }); result.textContent = '시험 알림을 보냈습니다. 보이지 않으면 OS의 방해 금지 설정을 확인하세요.'; } catch (e) { result.textContent = String(e); }
+    } }, '시험 알림 보내기'), result), h('p.dim', {}, '보고 있는 워크스페이스의 일은 알리지 않습니다. 창을 닫으면 알림도 오지 않습니다.'));
+  dialog('설정', [h('div.two', {}, rows.map(r => r[2])), h('label.check', {}, tidy, '파일을 저장할 때 자동 정리 (프로젝트에 설치된 Prettier, Rust는 rustfmt)'), alarm, h('p.dim', {}, 'PR 자동 확인 (5분마다). 모두 끄면 gh를 스스로 부르지 않습니다.'), h('div.two', {}, checks.map(r => r[2]))],
     { ok: '저장', wide: true, submit: async () => {
       store('tidy', tidy.checked);
+      store('notify', Object.fromEntries(Object.entries(bell).map(([k, i]) => [k, i.checked])));
+      setNotify();
       for (const [k, old, el] of [...rows, ...checks]) {
         const i = el.querySelector('input'), v = i.type === 'checkbox' ? i.checked : i.value.trim();
         if (String(v) === String(old)) continue;

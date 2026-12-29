@@ -1,14 +1,18 @@
 //! 데스크톱 창. 데몬이 보내는 스냅샷을 화면(ui/)에 넘기고, 화면의 요청을 데몬에 전한다.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod notify;
+
 use std::{
     collections::HashSet,
     path::PathBuf,
     sync::{Mutex, MutexGuard},
+    time::Instant,
 };
 
 use anyhow::Result;
 use minnow::{connect, files, git, github, graph, panel, platform, proto::*, sessions, tidy};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
 use tauri_plugin_dialog::DialogExt;
@@ -23,6 +27,8 @@ struct App {
     focus: Mutex<(Option<String>, Option<String>)>,
     /// 화면을 새로 고치면 올라가서 앞서 돌던 watch를 끝낸다.
     watch: Mutex<u64>,
+    /// 무엇을 알릴지. 화면이 켜질 때 정해 준다.
+    notify: Mutex<notify::Settings>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -71,6 +77,36 @@ fn focus(app: State<App>, main: Option<String>, aux: Option<String>) -> Answer {
     answer(app.call(Op::Poke)) // 기다리는 watch를 깨워 새 화면을 받는다.
 }
 
+/// 스냅샷을 보고 알림을 띄우거나 치운다.
+fn tell(handle: &AppHandle, app: &App, news: &mut notify::Watcher, v: &Value) {
+    let (Ok(agents), Ok(spaces)) = (Vec::<AgentInfo>::deserialize(&v["agents"]), Vec::<Space>::deserialize(&v["spaces"])) else { return };
+    let set = *lock(&app.notify);
+    let inbox = v["inbox"].as_u64().unwrap_or(0) as usize;
+    // 창이 앞에 있을 때 보고 있는 worktree.
+    let here = news.wants_view(inbox) && handle.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+    let (main, aux) = lock(&app.focus).clone();
+    let id = main.or(aux).filter(|_| here);
+    let visible = id.and_then(|id| agents.iter().find(|a| a.id == id)).map(|a| a.space.clone());
+    let mail = || {
+        let list: Vec<Message> = serde_json::from_value(app.call(Op::Inbox { mark_read: false }).ok()?).ok()?;
+        list.into_iter().next_back()
+    };
+    notify::run(news.step(&agents, &spaces, inbox, visible.as_deref(), set, Instant::now(), mail), set.sound);
+}
+
+#[tauri::command]
+fn notify_set(app: State<App>, set: notify::Settings) {
+    *lock(&app.notify) = set;
+    if set.on {
+        notify::allow();
+    }
+}
+
+#[tauri::command]
+async fn notify_test(sound: bool) -> Answer {
+    background(move || notify::test(sound).map(|()| Value::Null)).await
+}
+
 /// 바뀔 때마다 스냅샷을 보낸다. 끊기면 `{"lost": 이유}`를 보내고 끝난다.
 #[tauri::command]
 fn watch(handle: AppHandle, app: State<App>, out: Channel<Value>) {
@@ -85,12 +121,14 @@ fn watch(handle: AppHandle, app: State<App>, out: Channel<Value>) {
             let mut client = connect()?;
             let (mut seen, mut seen_screen) = (0, (0, 0));
             let mut first = true;
+            let mut news = notify::Watcher::default();
             loop {
                 let (focus, aux) = lock(&app.focus).clone();
                 let v = client.call(Op::Watch { seen, seen_screen, focus, aux })?;
                 if *lock(&app.watch) != mine {
                     return Ok(());
                 }
+                tell(&handle, &app, &mut news, &v);
                 let screen = |i: usize| v["screen_rev"][i].as_u64().unwrap_or(0);
                 let new = (v["rev"].as_u64().unwrap_or(0), (screen(0), screen(1)));
                 // 데몬은 바뀐 것이 없어도 1초마다 답한다.
@@ -269,8 +307,17 @@ fn main() {
             call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
             pick_folder, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
-            git_graph, git_commit, git_commit_diff, tidy_text
+            git_graph, git_commit, git_commit_diff, tidy_text, notify_set, notify_test
         ])
-        .run(tauri::generate_context!())
-        .expect("창을 열지 못함");
+        .setup(|app| {
+            notify::init(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("창을 열지 못함")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                notify::quit();
+            }
+        });
 }

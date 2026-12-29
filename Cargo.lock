@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "minnow"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1975,15 +1975,20 @@ dependencies = [
 
 [[package]]
 name = "minnow-app"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
+ "block2",
  "minnow",
+ "objc2",
+ "objc2-foundation",
+ "objc2-user-notifications",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -2334,7 +2339,10 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags 2.13.3",
+ "block2",
  "objc2",
+ "objc2-core-location",
  "objc2-foundation",
 ]
 
