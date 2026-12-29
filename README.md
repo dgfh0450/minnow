@@ -28,14 +28,14 @@ Mac은 `scripts/bundle-mac.sh`로 `target/release/minnow.app`을 만들어 연�
 |---|---|---|---|
 | N | 새 작업 | B / L | 왼쪽 목록 / 오른쪽 패널 |
 | T / E | Claude 탭 / 터미널 탭 | D | diff. 줄을 눌러 메모를 달아 보낸다 |
-| W | 탭 닫기 | O / I | 대시보드 / 받은 메시지 |
+| W | 탭 닫기 | O / I | 대시보드 / 활동 |
 | J / U | 보조 터미널 열기·접기 / 이동 | ↑ ↓ / 1-9 | worktree 전환 |
 | H | 에이전트 세션 기록 | K | 워크스페이스 검색 |
 | P | 파일 빨리 열기 | F | 파일 내용 검색 |
 | G | 작업 (GitHub 이슈와 PR) | R / M | PR 확인 / 메모 |
 | Y | Git 그래프 | S | 터미널에서 찾기 (파일을 보고 있으면 파일에서. Mac은 파일 저장이 먼저) |
 
-터미널 밖에서는 `Ctrl+P`로도 파일 빨리 열기가 뜬다. `Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
+터미널 밖에서는 `Ctrl+P`로도 파일 빨리 열기가 뜬다. `Ctrl+,`(Mac은 `⌘,`)는 설정, `Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
 
 새 작업 창의 이름 칸에 이름, 이슈·PR 번호, 검색어, GitHub 주소, 브랜치를 넣으면 후보가 나오고, 고르면 바로 만들어진다 (`Shift`+클릭은 고르기만).
 `gh`는 이 칸에 입력했을 때와 GitHub 탭을 눌렀을 때, 그리고 작업 화면에서만 부른다. 다른 저장소(fork)에서 온 PR은 파일 복사, 설치, 준비 명령을 건너뛴다.
@@ -44,6 +44,12 @@ Mac은 `scripts/bundle-mac.sh`로 `target/release/minnow.app`을 만들어 연�
 `gh`는 화면을 열 때, 조건을 바꾸거나 본문을 열 때, 새로 고칠 때만 부른다. 5분 안에는 받은 목록을 다시 쓴다.
 
 Claude가 확인이나 답을 기다리거나, 일을 마치거나, 실패하면 데스크톱 알림이 뜬다 (Windows 알림, macOS 알림 센터). 누르면 그 탭이 열린다. 보고 있는 worktree의 일과 다른 에이전트가 맡긴 worker의 완료는 알리지 않는다. 설정에서 종류와 소리를 고르고 시험할 수 있다. 창을 최소화해도 오지만 닫으면 오지 않는다.
+
+종을 누르면 왼쪽 패널에 활동이 나온다. 확인이 필요하거나 끝난 에이전트와 받은 메시지를 보고, 질문에는 그 자리에서 답한다.
+
+프로젝트는 왼쪽 목록 위의 단추로 추가한다. 내 PC의 폴더를 고르거나 Git 주소로 복제한다. 저장소가 아닌 폴더도 열 수 있지만 worktree 같은 Git 기능은 쓸 수 없다.
+
+아래 상태 줄의 메모리와 포트를 누르면 worktree별로 나온다. 메모리는 창이 보일 때만 10초마다, 포트는 목록을 연 동안에만 조회한다.
 
 왼쪽 목록 위의 옵션 단추에서 묶기, 정렬, 카드 모양, 필터를 고른다. 프로젝트는 끌어서 순서를 바꾸고, 메뉴에서 숨긴다.
 오른쪽 패널의 "기록"은 Claude Code가 남긴 대화(`~/.claude/projects`)를 찾고 이어서 여는 곳이다.
@@ -54,7 +60,7 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 터미널에 나온 `src/a.ts:42`나 웹 주소는 누르면 열린다. Claude Code처럼 마우스를 직접 쓰는 화면에서는 `Ctrl`(Mac은 `⌘`)+클릭이다.
 
 파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. Markdown, SVG, Mermaid(`.mmd`)는 미리보기로 열리고 "소스"를 눌러 고친다. 그림은 그대로 보인다. 10MB가 넘거나 글이 아닌 파일은 뷰어에 안내가 나오고, UTF-8이 아닌 파일은 읽기만 한다.
-설정에서 "파일을 저장할 때 자동 정리"를 켜면(기본 꺼짐) 저장하기 전에 `.rs`는 `rustfmt`, 나머지는 그 프로젝트의 `node_modules`에 설치된 Prettier로 정리한다(`node` 필요). 도구가 없으면 그대로 저장하고, 실패하면 알린 뒤 그대로 저장한다.
+설정의 "편집기"에서 "저장할 때 자동 정리"를 켜면(기본 꺼짐) 저장하기 전에 `.rs`는 `rustfmt`, 나머지는 그 프로젝트의 `node_modules`에 설치된 Prettier로 정리한다(`node` 필요). 도구가 없으면 그대로 저장하고, 실패하면 알린 뒤 그대로 저장한다.
 연 파일이 디스크에서 바뀌면 새 내용으로 바꾸고, 저장하지 않은 내용이 있으면 바꾸지 않고 알린다.
 
 ## 명령
@@ -74,6 +80,7 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 | `minnow project [--worktrees 폴더] [--setup 명령] [--copy .env] [--install on\|off]` | 저장소별 설정 |
 | `minnow pr [worktree] [--send-ci <id>]` | PR 확인 / 실패한 CI를 에이전트에 전달 |
 | `minnow run -- <빌드 명령>` | 동시에 도는 수를 제한해서 실행 |
+| `minnow ports` | 탭에서 띄운 서버가 연 포트 |
 | `minnow config [키 값]` / `mem` / `shutdown [--force]` | 설정 / 메모리 / 데몬 종료 |
 
 에이전트에게 "worker로 나눠서 해 줘"라고 하면 스스로 `minnow guide`를 읽고 위 명령을 쓴다.
@@ -88,10 +95,14 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 
 ## 설정
 
+창의 설정 페이지나 `minnow config`로 바꾼다. 아래는 명령에서 쓰는 이름이다.
+
 | 키 | 기본값 | 뜻 |
 |---|---|---|
 | `max-builds` | 2 | `minnow run`과 자동 설치가 동시에 도는 수. 0이면 제한 없음 |
 | `image-mb` | 10 | 에이전트마다 보관할 이미지. 0이면 끔 |
+| `scrollback-mb` | 2 | 터미널마다 보관할 지난 출력(1~100). 새로 여는 탭부터 |
+| `keep-awake` | off | Claude가 일하는 동안 PC가 잠들지 않게 한다. 화면은 꺼질 수 있다 |
 | `mcp` | all | `none` 또는 MCP 설정 파일 경로. `new --mcp`로 에이전트마다 지정 |
 | `plugins` | all | `none` 또는 쉼표로 나눈 이름. `new --plugins`로 에이전트마다 지정 |
 | `shell` | OS 기본값 | 터미널 탭의 셸. Windows PowerShell은 하나에 약 80MB, `cmd`는 약 8MB |
@@ -109,6 +120,8 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 - `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/side.js` 왼쪽 목록, `app/ui/newwork.js` 새 작업 창, `app/ui/viewer.js` 미리보기와 안내(`app/ui/vendor/markdown`), `app/ui/history.js` 세션 기록, `app/ui/files.js` 파일 메뉴·빨리 열기·내용 검색·아이콘(`app/ui/vendor/material-icons`), `app/ui/tasks.js` 작업 화면, `app/ui/app.js` 나머지 화면
 - `git.rs` worktree와 diff, `workspace.rs` 이름 짓기·준비·삭제 확인, `github.rs` PR과 이슈
 - `files.rs` 파일 목록, 내용 검색(`git grep`), 만들기·이름 바꾸기·지우기
+- `usage.rs` 탭별 메모리와 포트, `project.rs` 고른 폴더 살피기와 복제
+- `app/ui/settings.js` 설정 페이지, `activity.js` 활동 패널, `project.js` 프로젝트 추가, `usage.js` 메모리와 포트 목록
 - `sessions.rs` Claude 대화 기록 읽기와 검색, 탭 제목
 - `platform.rs` OS별 코드, `vendor/conpty` Microsoft의 새 ConPTY (MIT)
 - `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)

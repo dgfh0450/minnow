@@ -6,16 +6,19 @@ mod notify;
 use std::{
     collections::HashSet,
     path::PathBuf,
-    sync::{Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
 use anyhow::Result;
-use minnow::{connect, files, git, github, graph, panel, platform, proto::*, sessions, tidy};
+use minnow::{connect, files, git, github, graph, panel, platform, project, proto::*, sessions, tidy, usage};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime::spawn_blocking, ipc::Channel};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 type Answer = Result<Value, String>;
 
@@ -29,6 +32,8 @@ struct App {
     watch: Mutex<u64>,
     /// 무엇을 알릴지. 화면이 켜질 때 정해 준다.
     notify: Mutex<notify::Settings>,
+    /// 지금 하는 복제를 멈추는 스위치.
+    clone: Mutex<Arc<AtomicBool>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -186,6 +191,22 @@ async fn branches(cwd: PathBuf) -> Answer {
     background(move || Ok(serde_json::to_value(git::branches(&cwd)?)?)).await
 }
 
+/// 창이 보일 때만 화면이 부른다.
+#[tauri::command]
+async fn memory() -> Answer {
+    background(move || json(usage::memory(&mut minnow::attach()?)?)).await
+}
+
+#[tauri::command]
+async fn ports() -> Answer {
+    background(move || json(usage::ports(&mut minnow::attach()?)?)).await
+}
+
+#[tauri::command]
+async fn stop_port(agent: String, pid: u32, port: u16) -> Answer {
+    background(move || json(usage::stop_port(&mut minnow::attach()?, &agent, pid, port)?)).await
+}
+
 fn json(v: impl serde::Serialize) -> Result<Value> {
     Ok(serde_json::to_value(v)?)
 }
@@ -289,12 +310,48 @@ async fn diff(cwd: PathBuf, base: Option<String>) -> Answer {
 }
 
 #[tauri::command]
-async fn pick_folder(handle: AppHandle) -> Answer {
+async fn pick_folder(window: WebviewWindow, from: Option<PathBuf>) -> Answer {
     background(move || {
-        let picked = handle.dialog().file().blocking_pick_folder();
+        let picked = picker(&window, from).blocking_pick_folder();
         Ok(picked.and_then(|p| p.into_path().ok()).map_or(Value::Null, |p| p.display().to_string().into()))
     })
     .await
+}
+
+#[tauri::command]
+async fn pick_folders(window: WebviewWindow, from: Option<PathBuf>) -> Answer {
+    background(move || {
+        let picked = picker(&window, from).blocking_pick_folders().unwrap_or_default();
+        Ok(picked.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
+    })
+    .await
+}
+
+/// 부모 창을 정하지 않으면 다른 창 뒤에 떠서 아무 일도 없는 것처럼 보인다.
+fn picker(window: &WebviewWindow, from: Option<PathBuf>) -> FileDialogBuilder<tauri::Wry> {
+    let d = window.dialog().file().set_parent(window).set_title("폴더 선택");
+    match from.filter(|p| p.is_dir()) {
+        Some(p) => d.set_directory(p),
+        None => d,
+    }
+}
+
+#[tauri::command]
+async fn scan_folder(path: PathBuf) -> Answer {
+    background(move || Ok(serde_json::to_value(project::scan(&path)?)?)).await
+}
+
+#[tauri::command]
+async fn clone_repo(app: State<'_, App>, url: String, parent: PathBuf, name: String, out: Channel<String>) -> Answer {
+    let stop = Arc::new(AtomicBool::new(false));
+    // 앞서 하던 것이 남아 있으면 멈춘다.
+    std::mem::replace(&mut *lock(&app.clone), stop.clone()).store(true, Ordering::Relaxed);
+    background(move || Ok(project::clone(&url, &parent, &name, &stop, |t| drop(out.send(t.to_string())))?.display().to_string().into())).await
+}
+
+#[tauri::command]
+fn stop_clone(app: State<App>) {
+    lock(&app.clone).store(true, Ordering::Relaxed);
 }
 
 fn main() {
@@ -305,9 +362,9 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
-            pick_folder, sessions, search_sessions, delete_session, branches, search_github, open_outside,
+            pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
-            git_graph, git_commit, git_commit_diff, tidy_text, notify_set, notify_test
+            git_graph, git_commit, git_commit_diff, tidy_text, notify_set, notify_test, memory, ports, stop_port
         ])
         .setup(|app| {
             notify::init(app.handle());
@@ -315,8 +372,9 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("창을 열지 못함")
-        .run(|_, event| {
+        .run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                lock(&handle.state::<App>().clone).store(true, Ordering::Relaxed);
                 notify::quit();
             }
         });

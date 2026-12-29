@@ -133,7 +133,7 @@ async function newWork(from) {
     pick.replaceChildren(...(cwd ? [] : [h('option', { value: '' }, '프로젝트 선택')]), ...[...new Set([...roots, cwd])].filter(Boolean).map(r => h('option', { value: r, title: r }, `${folderName(r)}   —   ${r}`)), h('option', { value: '+' }, '프로젝트 추가...'));
     pick.value = cwd;
   };
-  const add = async () => { const p = await invoke('pick_folder').catch(fail); if (p) { cwd = p; await check(); } };
+  const add = async () => { const p = await addProject(); if (p) { cwd = p; await check(); name.input.focus(); } };
   const name = sourceField({ root: () => (info ? cwd : null), onchange: () => draw(), onpick: wait => {
     // 고르면 바로 만든다. 처음 쓰는 프로젝트는 worktree 위치를 먼저 확인받는다.
     if (!wait && info?.registered && !busy) form.requestSubmit(); else task.focus();

@@ -5,7 +5,7 @@ const LANES = ['#ffb000', '#dc267f', '#40b0a6', '#b66dff', '#ce9178', '#8bc34a']
 const refKind = n => (n.startsWith('refs/heads/') ? 'head' : n.startsWith('refs/tags/') ? 'tag' : 'remote');
 const refName = n => n.replace(/^refs\/(heads|tags|remotes)\//, '');
 /** 보기는 worktree마다 따로 기억한다. */
-const pickOf = path => { const p = load('graph', {})[path]; return p === 'all' || Array.isArray(p) ? p : 'head'; };
+const pickOf = path => { const p = load('graph', {})[path]; return p === 'all' || Array.isArray(p) || p === 'head' ? p : load('graphAll', false) ? 'all' : 'head'; };
 
 function openGraph(id) {
   if (id) selectSpace(id);

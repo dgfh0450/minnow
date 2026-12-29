@@ -27,7 +27,7 @@ function toggleTasks() {
 }
 async function loadTasks(force = false) {
   const projects = await act('projects') || {};
-  T.roots = [...new Set([...st.spaces.filter(x => x.root).map(projectKey), ...Object.keys(projects), ...T.extra])].filter(r => !opts.hidden.includes(r));
+  T.roots = [...new Set([...st.spaces.filter(x => x.root).map(projectKey), ...Object.keys(projects).filter(k => !projects[k].folder), ...T.extra])].filter(r => !opts.hidden.includes(r));
   if (T.tab !== 'all' && !taskRoots().includes(T.tab)) T.tab = 'all';
   if (force) T.details.clear();
   fetchTasks(force);
@@ -235,11 +235,12 @@ function pickProjects(e) {
   popover(e, redraw => [h('h4', {}, '볼 프로젝트'),
     h('div.projects', {}, T.roots.map(r => toggle(folderName(r), !T.off.includes(r), v => changeTasks({ off: v ? T.off.filter(x => x !== r) : [...T.off, r], tab: T.tab === r ? 'all' : T.tab }), r)), !T.roots.length && h('small.hint', {}, 'Git 프로젝트가 없습니다.')),
     h('button.reset', { onclick: async () => {
-      const p = await invoke('pick_folder').catch(fail), v = p && await act('project', { cwd: p, set: null });
-      if (!v) return;
+      $('menu').hidden = true;
+      const root = await addProject();
+      if (!root || st.projects.find(p => p.root === root)?.folder) return;
+      const v = { root };
       changeTasks({ extra: [...new Set([...T.extra, v.root])], off: T.off.filter(x => x !== v.root), tab: v.root });
       loadTasks();
-      redraw();
     } }, '프로젝트 추가...')]);
 }
 /** 끌어서 프로젝트 탭의 순서를 바꾼다. */

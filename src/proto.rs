@@ -101,6 +101,16 @@ pub struct Project {
     pub install: bool,
     /// 새 worktree로 복사할 파일 (`.env` 등).
     pub copy: Vec<String>,
+    /// Git 저장소가 아닌 폴더.
+    #[serde(default)]
+    pub folder: bool,
+}
+
+/// 왼쪽 목록에 보일 프로젝트. 워크스페이스가 없어도 나온다.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProjectRef {
+    pub root: String,
+    pub folder: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -110,6 +120,9 @@ pub struct ProjectSet {
     pub setup: Option<String>,
     pub install: Option<bool>,
     pub copy: Option<Vec<String>>,
+    /// Git 저장소가 아닌 폴더를 그대로 등록한다.
+    #[serde(default)]
+    pub folder: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -259,6 +272,10 @@ pub struct Config {
     pub plugins: String,
     /// 터미널 탭에서 띄울 셸. 비우면 OS 기본값.
     pub shell: String,
+    /// 터미널마다 보관할 지난 출력의 한도(MB).
+    pub scrollback_mb: usize,
+    /// Claude가 일하는 동안 PC가 잠들지 않게 할지.
+    pub keep_awake: bool,
     /// PR 자동 확인. 모두 꺼져 있으면 `gh`를 스스로 부르지 않는다.
     pub check_merged: bool,
     pub check_ci: bool,
@@ -276,12 +293,22 @@ impl Default for Config {
             mcp: "all".into(),
             plugins: "all".into(),
             shell: String::new(),
+            scrollback_mb: 2,
+            keep_awake: false,
             check_merged: false,
             check_ci: false,
             check_review: false,
             check_conflict: false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mark {
+    Read,
+    Unread,
+    Clear,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -317,6 +344,10 @@ pub enum Op {
     Done { summary: String, failed: bool },
     Read { agent: String, lines: usize },
     Inbox { mark_read: bool },
+    /// 사용자가 받은 메시지를 골라 표시를 바꾸거나 지운다.
+    Mail { ids: Vec<u64>, set: Mark },
+    /// 탭마다 속한 프로세스. 부모가 먼저 끝난 것도 들어 있다.
+    Pids,
     RemoveWorktree { cwd: PathBuf, target: String, force: bool },
     Spaces,
     /// 표시 이름이나 메모를 바꾼다.
@@ -332,6 +363,8 @@ pub enum Op {
     SendCi { space: String, agent: String },
     Project { cwd: PathBuf, set: Option<ProjectSet> },
     Projects,
+    /// 목록에서 뺀다. 파일은 지우지 않는다.
+    DropProject { root: String },
     Hook { run: u64, event: HookEvent },
 }
 
@@ -367,6 +400,11 @@ pub struct Snapshot {
     pub screen: Option<ScreenData>,
     pub aux: Option<ScreenData>,
     pub inbox: usize,
+    /// 지금 PC가 잠들지 않게 막고 있는지.
+    #[serde(default)]
+    pub awake: bool,
+    #[serde(default)]
+    pub projects: Vec<ProjectRef>,
 }
 
 /// 요청 하나에 응답 하나만 오가는 연결.

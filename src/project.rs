@@ -1,0 +1,191 @@
+//! 프로젝트 추가: 고른 폴더가 무엇인지 살피고, 주소로 저장소를 복제한다.
+
+use std::{
+    fs,
+    io::Read,
+    path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+
+use crate::{git, platform};
+
+const DEPTH: usize = 3;
+const MOST: usize = 100;
+/// 폴더가 아주 크면 여기까지만 찾는다.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Serialize)]
+pub struct Scan {
+    pub path: PathBuf,
+    /// Git 저장소면 그 루트. worktree나 하위 폴더를 골라도 원래 저장소를 가리킨다.
+    pub root: Option<PathBuf>,
+    /// 저장소가 아닌 폴더 안에서 찾은 저장소.
+    pub repos: Vec<PathBuf>,
+}
+
+pub fn scan(path: &Path) -> Result<Scan> {
+    if !path.is_dir() {
+        bail!("폴더를 찾을 수 없음: {}", path.display());
+    }
+    let path = std::path::absolute(path)?;
+    match git::main_root(&path) {
+        Ok(root) => return Ok(Scan { path, root: Some(root), repos: Vec::new() }),
+        // 저장소인데 Git이 거절했으면(소유자가 다름 등) 일반 폴더로 다루지 않고 까닭을 보여 준다.
+        Err(e) if path.ancestors().any(|a| a.join(".git").exists()) => return Err(e),
+        Err(_) => {}
+    }
+    let (mut repos, start) = (Vec::new(), Instant::now());
+    find(&path, DEPTH, start, &mut repos);
+    repos.sort();
+    Ok(Scan { path, root: None, repos })
+}
+
+fn find(dir: &Path, depth: usize, start: Instant, out: &mut Vec<PathBuf>) {
+    let Ok(list) = fs::read_dir(dir) else { return };
+    for e in list.flatten() {
+        let name = e.file_name();
+        // file_type은 링크를 따라가지 않는다. junction도 폴더로 치지 않는다.
+        if !e.file_type().is_ok_and(|t| t.is_dir()) || name.to_string_lossy().starts_with('.') || name == "node_modules" || name == "target" {
+            continue;
+        }
+        if out.len() >= MOST || start.elapsed() > PATIENCE {
+            return;
+        }
+        let p = e.path();
+        // `.git`이 파일이면 다른 저장소의 worktree나 submodule이다.
+        if p.join(".git").is_dir() {
+            out.push(p);
+        } else if depth > 1 && !p.join(".git").exists() {
+            find(&p, depth - 1, start, out);
+        }
+    }
+}
+
+/// 주소를 `parent/name`으로 복제한다. 그만두거나 실패하면 만들던 폴더를 치운다.
+pub fn clone(url: &str, parent: &Path, name: &str, stop: &AtomicBool, mut say: impl FnMut(&str)) -> Result<PathBuf> {
+    let url = url.trim();
+    if url.is_empty() || url.starts_with('-') {
+        bail!("Git 주소를 확인하세요");
+    }
+    if !parent.is_absolute() || !parent.is_dir() {
+        bail!("복제할 상위 폴더를 찾을 수 없음: {}", parent.display());
+    }
+    let mut parts = Path::new(name).components();
+    if name.starts_with('-') || !matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None)) {
+        bail!("폴더 이름으로 쓸 수 없음: {name}");
+    }
+    let to = parent.join(name);
+    // 이 뒤로는 우리가 만든 폴더라서 실패했을 때 지워도 된다.
+    fs::create_dir(&to).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => anyhow::anyhow!("이 폴더에 \"{name}\"이(가) 이미 있습니다. 다른 폴더 이름을 쓰세요."),
+        _ => anyhow::Error::new(e).context("폴더를 만들지 못함"),
+    })?;
+    let done = run(url, &to, stop, &mut say);
+    if done.is_err() {
+        // 끝난 git이 파일을 놓을 때까지 잠깐 걸릴 수 있다.
+        for _ in 0..20 {
+            if fs::remove_dir_all(&to).is_ok() || !to.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    done.map(|()| to)
+}
+
+fn run(url: &str, to: &Path, stop: &AtomicBool, say: &mut impl FnMut(&str)) -> Result<()> {
+    let mut cmd = Command::new("git");
+    cmd.args(["clone", "--progress", "--", url]).arg(to).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = platform::own_group(platform::quiet(&mut cmd)).spawn().context("git을 실행하지 못함")?;
+    // git은 받는 일을 다른 프로세스에 맡기므로 함께 끝낼 수 있게 묶는다.
+    let group = platform::Group::of(&child).inspect_err(|_| drop(child.kill()))?;
+    let mut pipe = child.stderr.take().context("출력을 읽지 못함")?;
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    thread::spawn(move || {
+        let mut buf = [0; 4096];
+        while let Ok(n @ 1..) = pipe.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let (mut log, mut line) = (Vec::<String>::new(), Vec::new());
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            group.kill();
+            let _ = child.wait();
+            bail!("취소했습니다");
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(bytes) => {
+                for b in bytes {
+                    if b != b'\r' && b != b'\n' {
+                        line.push(b);
+                        continue;
+                    }
+                    let text = String::from_utf8_lossy(&std::mem::take(&mut line)).trim().to_string();
+                    if text.contains('%') {
+                        say(&text);
+                    } else if !text.is_empty() {
+                        log.push(text);
+                    }
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => break,
+        }
+    }
+    if child.wait()?.success() {
+        return Ok(());
+    }
+    log.extend(Some(String::from_utf8_lossy(&line).trim().to_string()).filter(|s| !s.is_empty()));
+    log.retain(|l| !l.starts_with("Cloning into"));
+    bail!("복제하지 못했습니다\n{}", log[log.len().saturating_sub(6)..].join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo(at: &Path) {
+        fs::create_dir_all(at).unwrap();
+        git::git(at, &["init", "-q"]).unwrap();
+        git::git(at, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "첫 커밋"]).unwrap();
+    }
+
+    #[test]
+    fn scans_and_clones() {
+        let base = std::env::temp_dir().join(format!("minnow-project-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        repo(&base.join("한글 폴더/a"));
+        repo(&base.join("한글 폴더/묶음/b"));
+        repo(&base.join("한글 폴더/node_modules/c"));
+        fs::create_dir_all(base.join("빈")).unwrap();
+        let s = scan(&base.join("한글 폴더")).unwrap();
+        assert!(s.root.is_none());
+        assert_eq!(s.repos, [base.join("한글 폴더/a"), base.join("한글 폴더/묶음/b")].map(|p| p.components().collect::<PathBuf>()));
+        assert!(scan(&base.join("한글 폴더/a")).unwrap().root.is_some());
+        assert!(scan(&base.join("없음")).is_err());
+
+        let (go, url) = (AtomicBool::new(false), base.join("한글 폴더/a").display().to_string());
+        let to = clone(&url, &base, "복제본", &go, |_| {}).unwrap();
+        assert!(git::main_root(&to).is_ok());
+        // 이미 있는 폴더는 건드리지 않는다.
+        assert!(clone(&url, &base, "빈", &go, |_| {}).is_err() && base.join("빈").exists());
+        for bad in ["..", "a/b", "", "-x"] {
+            assert!(clone(&url, &base, bad, &go, |_| {}).is_err());
+        }
+        // 실패하거나 그만두면 남기지 않는다.
+        assert!(clone(&base.join("없는 저장소").display().to_string(), &base, "실패", &go, |_| {}).is_err() && !base.join("실패").exists());
+        assert!(clone(&url, &base, "취소", &AtomicBool::new(true), |_| {}).is_err() && !base.join("취소").exists());
+        assert!(clone("--upload-pack=x", &base, "옵션", &go, |_| {}).is_err() && !base.join("옵션").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+}

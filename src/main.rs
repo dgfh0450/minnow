@@ -152,6 +152,8 @@ enum Cmd {
     },
     /// 데몬과 에이전트별 메모리 사용량 (하위 프로세스 포함)
     Mem,
+    /// 탭에서 띄운 서버가 연 포트
+    Ports,
     /// 조정 에이전트를 위한 사용법
     Guide,
     /// 데몬을 끈다
@@ -297,41 +299,30 @@ fn run_limited(command: &[String]) -> Result<()> {
 }
 
 fn mem() -> Result<()> {
-    use std::collections::HashMap;
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let mut client = connect()?;
-    let daemon = client.call(Op::Ping)?["pid"].as_u64().unwrap_or(0) as u32;
     let agents: Vec<AgentInfo> = client.get(Op::List)?;
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
-    let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
-    for (pid, p) in sys.processes() {
-        // Linux의 스레드는 같은 메모리를 다시 세게 된다.
-        let (Some(parent), None) = (p.parent(), p.thread_kind()) else { continue };
-        // 부모가 자식보다 늦게 시작했다면 PID가 재사용된 무관한 프로세스다.
-        if sys.process(parent).is_some_and(|q| q.start_time() <= p.start_time()) {
-            children.entry(parent).or_default().push(*pid);
-        }
-    }
-    let bytes = |pid: Pid| sys.process(pid).map_or(0, |p| p.memory());
-    let tree = |pid: u32| {
-        let (mut sum, mut todo, mut n) = (0, vec![Pid::from_u32(pid)], 0);
-        while let Some(p) = todo.pop() {
-            sum += bytes(p);
-            n += 1;
-            todo.extend(children.get(&p).into_iter().flatten());
-        }
-        (sum, n)
-    };
+    let u = usage::memory(&mut client)?;
     let mb = |b: u64| b as f64 / 1048576.0;
-    let mut total = bytes(Pid::from_u32(daemon));
-    println!("{:>8.1} MB  데몬", mb(total));
+    println!("{:>8.1} MB  데몬", mb(u.daemon));
     for a in agents {
-        let (sum, n) = a.pid.map_or((0, 0), tree);
-        total += sum;
+        let (sum, n) = u.tabs.iter().find(|t| t.id == a.id).map_or((0, 0), |t| (t.memory, t.processes));
         println!("{:>8.1} MB  {} {} ({}, 프로세스 {n}개)", mb(sum), a.id, a.shown_name(), a.status.label());
     }
-    println!("{:>8.1} MB  합계 (공유 메모리가 겹쳐 세어질 수 있음)", mb(total));
+    println!("{:>8.1} MB  합계 (공유 메모리가 겹쳐 세어질 수 있음)", mb(u.total));
+    Ok(())
+}
+
+fn ports() -> Result<()> {
+    let mut client = connect()?;
+    let spaces: Vec<Space> = client.get(Op::Spaces)?;
+    let list = usage::ports(&mut client)?;
+    if list.is_empty() {
+        println!("열린 포트 없음");
+    }
+    for p in list {
+        let title = spaces.iter().find(|x| x.id == p.space).map_or("", |x| x.title.as_str());
+        println!("{:>5}  {} (pid {})  {} {title}  http://localhost:{}", p.port, p.process, p.pid, p.agent, p.port);
+    }
     Ok(())
 }
 
@@ -410,6 +401,7 @@ fn run(cmd: Cmd) -> Result<()> {
             return Ok(());
         }
         Cmd::Mem => return mem(),
+        Cmd::Ports => return ports(),
         Cmd::Run { command } => return run_limited(&command),
         Cmd::Config { key, value } => {
             let set = match (key, value) {
@@ -422,8 +414,10 @@ fn run(cmd: Cmd) -> Result<()> {
             println!("sleep-minutes  {}  (0이면 재우지 않음)\nmax-running    {}  (0이면 제한 없음)", c.sleep_minutes, c.max_running);
             println!("max-builds     {}  (minnow run으로 동시에 돌릴 수)\nimage-mb       {}  (에이전트마다, 0이면 끔)", c.max_builds, c.image_mb);
             println!("mcp            {}\nplugins        {}", c.mcp, c.plugins);
+            println!("scrollback-mb  {}  (터미널마다, 새로 여는 탭부터)", c.scrollback_mb);
             println!("shell          {}", if c.shell.is_empty() { "(OS 기본값)" } else { &c.shell });
             let on = |b| if b { "on" } else { "off" };
+            println!("keep-awake     {}  (Claude가 일하는 동안 PC가 잠들지 않게 함)", on(c.keep_awake));
             println!("check-merged   {}  (PR 자동 확인. 모두 off면 gh를 스스로 부르지 않음)", on(c.check_merged));
             println!("check-ci       {}\ncheck-review   {}\ncheck-conflict {}", on(c.check_ci), on(c.check_review), on(c.check_conflict));
             return Ok(());
@@ -473,7 +467,7 @@ fn run(cmd: Cmd) -> Result<()> {
             if worktrees.is_none() {
                 ask_location(&mut client, &dir)?;
             }
-            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, install, copy };
+            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, install, copy, folder: false };
             let v = client.call(Op::Project { cwd: dir, set: Some(set) })?;
             show_project(v["root"].as_str().unwrap_or("?"), &serde_json::from_value(v["project"].clone())?);
             return Ok(());

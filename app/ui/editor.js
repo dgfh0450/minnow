@@ -36,7 +36,7 @@ function setupMonaco(base) {
 }
 
 const editorOptions = () => ({
-  theme: 'minnow', fontFamily: FONT, fontSize: main.size, automaticLayout: true, scrollBeyondLastLine: false, minimap: { enabled: false },
+  theme: 'minnow', fontFamily: FONT, fontSize: main.size, wordWrap: load('wrap', false) ? 'on' : 'off', automaticLayout: true, scrollBeyondLastLine: false, minimap: { enabled: false },
   smoothScrolling: true, renderLineHighlight: 'all', padding: { top: 8, bottom: 8 }, fixedOverflowWidgets: true, unicodeHighlight: { ambiguousCharacters: false },
   quickSuggestions: false, suggestOnTriggerCharacters: false, wordBasedSuggestions: 'off', parameterHints: { enabled: false }, hover: { enabled: 'off' },
   codeLens: false, inlayHints: { enabled: 'off' }, lightbulb: { enabled: 'off' }, occurrencesHighlight: 'off', links: false,
@@ -127,5 +127,5 @@ const Editor = {
     d.model.pushEditOperations([], [{ range: { startLineNumber: a + 1, startColumn: 1, endLineNumber: end, endColumn: d.model.getLineMaxColumn(end) }, text: now.slice(a, now.length - b).join('\n') }], () => null);
     d.model.pushStackElement();
   },
-  fontSize() { this.active()?.updateOptions({ fontSize: main.size }); },
+  fontSize() { this.active()?.updateOptions({ fontSize: main.size, wordWrap: load('wrap', false) ? 'on' : 'off' }); },
 };

@@ -5,7 +5,7 @@ const load = (k, v) => { try { return JSON.parse(localStorage[k]) ?? v; } catch 
 
 const OPTS = {
   group: 'project', sort: 'smart', projects: 'manual', card: 'detail', agents: 'full',
-  show: { status: true, branch: true, pr: true, issue: true, memo: true, activity: true },
+  show: { status: true, branch: true, pr: true, issue: true, memo: true, activity: true, memory: true },
   hideSleeping: false, keepDefault: true, hideDefault: false, hideDetached: false, hideCli: false,
   only: [], hidden: [], order: [], spaceOrder: [], folded: [],
 };
@@ -62,11 +62,13 @@ function sideGroups() {
   if (opts.group === 'project') {
     const m = new Map();
     // 처음 나온 순서를 기본으로 하고, 끌어서 바꾼 것이 있으면 따른다.
-    const keys = [...new Set(st.spaces.map(projectKey))].filter(k => list.some(x => projectKey(x) === k));
-    if (opts.projects === 'recent') keys.sort((a, b) => Math.max(...list.filter(x => projectKey(x) === b).map(activity)) - Math.max(...list.filter(x => projectKey(x) === a).map(activity)));
+    // 등록만 하고 아직 워크스페이스가 없는 프로젝트도 보여 준다.
+    const empty = st.filter ? [] : st.projects.map(p => p.root).filter(k => !opts.hidden.includes(k) && (!opts.only.length || opts.only.includes(k)) && !st.spaces.some(x => projectKey(x) === k));
+    const keys = [...[...new Set(st.spaces.map(projectKey))].filter(k => list.some(x => projectKey(x) === k)), ...empty];
+    if (opts.projects === 'recent') keys.sort((a, b) => Math.max(0, ...list.filter(x => projectKey(x) === b).map(activity)) - Math.max(0, ...list.filter(x => projectKey(x) === a).map(activity)));
     else keys.sort(byOrder(opts.order, k => k));
     for (const k of keys) m.set(k, list.filter(x => projectKey(x) === k));
-    groups = [...m].map(([key, spaces]) => ({ key, label: project(spaces[0]), spaces, git: !!spaces[0].root, project: true }));
+    groups = [...m].map(([key, spaces]) => ({ key, label: folderName(key), spaces, git: spaces.length ? !!spaces[0].root : !st.projects.find(p => p.root === key)?.folder, project: true }));
   } else if (opts.group === 'none') groups = [{ key: '', label: '', spaces: list }];
   else {
     const left = new Set(list);
@@ -98,6 +100,9 @@ function agentLine(a) {
 
 function drawSide() {
   if (st.dragging) return;
+  $('activity').hidden = !showing();
+  $('list').hidden = $('search-box').hidden = showing();
+  if (showing()) return drawActivity();
   const groups = sideGroups(), s = opts.show, all = st.spaces;
   const data = groups.map(g => ({ key: g.key, label: g.label, git: g.git, project: g.project, folded: opts.folded.includes(g.key) && !st.filter, count: g.spaces.length,
     calls: g.spaces.some(x => tabsOf(x.id).some(calls)), spaces: g.spaces.map(x => {
@@ -106,21 +111,21 @@ function drawSide() {
         when: top && ago(Math.max(...tabs.map(a => a.since))), top: top?.status, memo: s.memo && x.memo, branch: s.branch && (x.branch || (x.root ? '분리된 HEAD' : x.path)),
         from: opts.group === 'project' ? null : project(x), issue: s.issue && x.issue,
         pr: s.pr && x.pr && { n: x.pr.number, title: x.pr.title, bad: x.pr.failed.length > 0 || x.pr.conflict, state: x.pr.state },
-        shells: tabs.length - agents.length,
-        agents: agents.map(a => ({ id: a.id, tab: a.tab, status: a.status, name: nameOf(a), line: agentLine(a), model: shortModel(a.using || a.model), when: ago(a.since), bold: a.attention, on: a.id === currentTab()?.id && x.id === st.space && !st.board && !showsDoc() })) };
+        shells: tabs.length - agents.length, shellMem: s.memory && shellMemory(x.id),
+        agents: agents.map(a => ({ id: a.id, tab: a.tab, status: a.status, name: nameOf(a), line: agentLine(a), model: shortModel(a.using || a.model), mem: s.memory && memoryOf(a.id) && size(memoryOf(a.id)), when: ago(a.since), bold: a.attention, on: a.id === currentTab()?.id && x.id === st.space && !st.board && !showsDoc() })) };
     }) }));
-  const gone = [...new Set(all.map(projectKey))].filter(k => opts.hidden.includes(k)).map(k => ({ key: k, name: folderName(k), calls: all.some(x => projectKey(x) === k && tabsOf(x.id).some(calls)) }));
+  const gone = [...new Set([...all.map(projectKey), ...st.projects.map(p => p.root)])].filter(k => opts.hidden.includes(k)).map(k => ({ key: k, name: folderName(k), calls: all.some(x => projectKey(x) === k && tabsOf(x.id).some(calls)) }));
   const lost = space() && !st.filter && hiddenBy(space()), n = filterCount();
   part($('list'), [data, gone, lost, n, opts, st.filter, all.length], () => {
     const out = [h('div.section', {}, h('span.fill', {}, opts.group === 'project' ? '프로젝트' : '워크스페이스'),
       h('span.options', {}, iconButton('sliders', n ? `워크스페이스 옵션 (필터 ${n}개 적용 중)` : '워크스페이스 옵션', sideOptions, `.small${n ? '.on' : ''}`), n > 0 && h('span.count', {}, String(n))),
-      iconButton('plus', `새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
+      iconButton('folder-plus', '프로젝트 추가', addProjectMenu, '.small'), iconButton('plus', `새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
     if (lost) out.push(h('div.lost', {}, '보고 있는 워크스페이스가 숨겨져 있습니다.', h('button.seg', { onclick: () => { if (lost === 'project') showProject(projectKey(space())); else resetFilters(); } }, lost === 'project' ? '표시' : '필터 재설정')));
     for (const g of data) {
       if (g.label) out.push(groupHead(g));
-      if (!g.folded) out.push(...g.spaces.map(x => card(x, g)));
+      if (!g.folded) out.push(...g.spaces.map(x => card(x, g)), ...(g.project && !g.spaces.length ? [h('button.first', { onclick: () => newWork(g.key) }, icon('plus'), g.git ? '첫 작업 시작' : '이 폴더에서 Claude 열기')] : []));
     }
-    if (!data.length) out.push(h('div.empty', {}, st.filter ? '맞는 워크스페이스가 없습니다' : !all.length ? '아직 작업이 없습니다'
+    if (!data.length) out.push(h('div.empty', {}, st.filter ? '맞는 워크스페이스가 없습니다' : !all.length ? ['아직 작업이 없습니다', h('button.seg', { onclick: () => addProject().then(revealProject) }, '프로젝트 추가')]
       : gone.length && !n ? '모든 프로젝트가 숨겨져 있습니다. 아래 목록을 펼쳐 프로젝트를 표시하세요.' : ['필터에 맞는 워크스페이스가 없습니다', h('button.seg', { onclick: resetFilters }, '필터 재설정')]));
     if (gone.length) out.push(h('details.gone', { open: st.goneOpen || !data.length, ontoggle: e => { st.goneOpen = e.target.open; } }, h('summary', {}, `프로젝트 ${gone.length}개 숨김`, gone.some(g => g.calls) && h('span.dot.needs_approval', { title: '확인이 필요한 에이전트가 있습니다' })),
       gone.map(g => h('div.project', {}, badge(g.name), h('span.name', { title: g.key }, g.name), h('button.seg', { onclick: () => showProject(g.key) }, '표시')))));
@@ -138,12 +143,18 @@ function groupHead(g) {
   const fold = () => setOpt('folded', g.folded ? opts.folded.filter(k => k !== g.key) : [...opts.folded, g.key]);
   const more = e => menu(e, [
     ['새 작업', () => newWork(g.key)], g.git && ['프로젝트 설정', () => projectSettings(g.key)], ['폴더 열기', () => invoke('open_outside', { target: g.key, reveal: false }).catch(fail)], '-',
-    ['이 프로젝트만 보기', () => setOpt('only', [g.key])], ['사이드바에서 숨기기', () => hideProject(g.key)]]);
-  const el = h('div.project', { onclick: fold, title: g.project ? g.key : '', oncontextmenu: g.project ? more : undefined }, g.project ? badge(g.label) : icon(g.folded ? 'right' : 'down'),
+    ['이 프로젝트만 보기', () => setOpt('only', [g.key])], ['사이드바에서 숨기기', () => hideProject(g.key)], !g.count && '-', !g.count && ['프로젝트 제거', () => removeProject(g.key), '', true]]);
+  const el = h('div.project', { 'data-key': g.key, onclick: fold, title: g.project ? g.key : '', oncontextmenu: g.project ? more : undefined }, g.project ? badge(g.label) : icon(g.folded ? 'right' : 'down'),
     h('span.name', {}, g.label), g.folded && g.calls && h('span.dot.needs_approval'), (g.folded || !g.project) && h('small', {}, String(g.count)),
     g.project && [iconButton('more', '더 보기', more, '.small'), iconButton('plus', '이 프로젝트에 새 작업', () => newWork(g.key), '.small')]);
   if (g.project) movable(el, 'project', g.key, order => { opts.projects = 'manual'; setOpt('order', order); });
   return el;
+}
+
+/** 터미널과 보조 터미널에서 도는 것의 메모리. */
+function shellMemory(id) {
+  const sum = st.agents.filter(a => a.space === id && a.tab !== 'claude').reduce((n, a) => n + (memoryOf(a.id) || 0), 0);
+  return sum ? size(sum) : '';
 }
 
 function card(x, g) {
@@ -160,8 +171,8 @@ function card(x, g) {
     second && h('div.facts', {}, h('span.fill', { title: facts }, facts), links, graph),
     !small && x.memo && h('div.memo', { title: x.memo }, x.memo),
     s.activity && x.agents.length > 0 && (rows ? h('div.rows', {}, x.agents.map(a => h(`button.agent${a.on ? '.on' : ''}${a.bold ? '.bold' : ''}`, { title: a.line.filter(Boolean).join(' - '), onclick: e => go(e, a.id) },
-      kind(a), h('span.fill', {}, h(`b.${a.status}.word`, {}, a.line[0]), a.line[1] && h('span', {}, ` - ${a.line[1]}`)), a.model && h('span.model', {}, a.model), h('span.ago', {}, a.when)))) : h('div.agents', {}, x.agents.map(kind))),
-    !small && x.shells > 0 && h('div.shells', {}, icon('shell'), `터미널 ${x.shells}`));
+      kind(a), h('span.fill', {}, h(`b.${a.status}.word`, {}, a.line[0]), a.line[1] && h('span', {}, ` - ${a.line[1]}`)), a.model && h('span.model', {}, a.model), a.mem && h('span.mem', { title: '하위 프로세스를 포함한 메모리' }, a.mem), h('span.ago', {}, a.when)))) : h('div.agents', {}, x.agents.map(kind))),
+    !small && (x.shells > 0 || x.shellMem) && h('div.shells', {}, icon('shell'), x.shells > 0 ? `터미널 ${x.shells}` : '보조 터미널', x.shellMem && h('span.mem', { title: '터미널과 보조 터미널에서 도는 것의 메모리' }, x.shellMem)));
   if (opts.sort === 'manual') movable(el, 'space', x.id, order => setOpt('spaceOrder', order), g.key);
   return el;
 }
@@ -217,18 +228,22 @@ const choices = (label, now, items, pick) => h('div.option', {}, h('span', {}, l
   h(`button${k === now ? '.on' : ''}`, { 'aria-pressed': String(k === now), onclick: () => pick(k) }, t))));
 const toggle = (label, now, pick, detail) => h('label.check', {}, h('input', { type: 'checkbox', checked: now, onchange: e => pick(e.target.checked) }), h('span', {}, label, detail && h('small', {}, detail)));
 /** 고른 뒤에도 열려 있는 메뉴. 바꿀 때마다 다시 그린다. */
-function popover(e, build) {
-  const m = $('menu'), r = e.currentTarget?.getBoundingClientRect?.() || e.target.getBoundingClientRect();
-  const draw = () => { const top = m.scrollTop, find = m.querySelector('.find'), at = find === document.activeElement && find?.selectionStart; m.replaceChildren(...build(draw).flat().filter(Boolean)); m.scrollTop = top; if (typeof at === 'number') { const f = m.querySelector('.find'); f.focus(); f.setSelectionRange(at, at); } };
+function popover(e, build, of = '') {
+  const m = $('menu');
+  m.dataset.of = of;
+  const r = e.currentTarget?.getBoundingClientRect?.() || e.target.getBoundingClientRect();
+  const draw = () => { const top = m.scrollTop, find = m.querySelector('.find'), at = find === document.activeElement && find?.selectionStart; m.replaceChildren(...build(draw).flat().filter(Boolean)); m.scrollTop = top; if (typeof at === 'number') { const f = m.querySelector('.find'); f.focus(); f.setSelectionRange(at, at); } place(); };
+  const place = () => {
+    m.style.top = `${Math.min(r.bottom + 4, Math.max(8, (r.top > innerHeight / 2 ? r.top - 4 : innerHeight - 8) - m.offsetHeight))}px`;
+    m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+  };
   m.className = 'options';
   m.hidden = false;
   draw();
   m.onclick = m.onchange = () => setTimeout(() => { if (!m.hidden && m.className === 'options') draw(); });
-  m.style.top = `${Math.min(r.bottom + 4, Math.max(8, innerHeight - m.offsetHeight - 8))}px`;
-  m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
 }
 const SORT_NOTE = { smart: '주의가 필요한 에이전트, 가장 최근 활동 순입니다.', recent: '가장 최근의 워크스페이스 활동', manual: '워크스페이스를 드래그하여 각 그룹 내에서 정렬하세요.', name: '' };
-const PROPS = { status: '상태', branch: '브랜치 / 폴더 경로', issue: 'GitHub 이슈', pr: 'PR', memo: '메모', activity: '에이전트 활동' };
+const PROPS = { status: '상태', branch: '브랜치 / 폴더 경로', issue: 'GitHub 이슈', pr: 'PR', memo: '메모', activity: '에이전트 활동', memory: '메모리' };
 function sideOptions(e) {
   let q = '';
   popover(e, redraw => {

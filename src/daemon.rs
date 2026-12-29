@@ -32,8 +32,6 @@ const MAX_LIVE: usize = 64;
 /// 삭제 전에 사용자 확인이 필요하다는 오류의 첫 줄.
 pub const NEEDS_CONFIRM: &str = "지우면 잃는 것이 있어 멈췄음 (버리고 지우려면 --force)";
 const PR_EVERY: u64 = 5 * 60_000;
-/// 에이전트마다 둘 지나간 화면의 크기(바이트).
-const SCROLLBACK: usize = 2_000_000;
 const SYSTEM_PROMPT: &str = "You are running inside minnow, a terminal multiplexer for coding agents. \
 The minnow command is on PATH. Only when the user asks you to run other agents in parallel or delegate \
 to workers, run: minnow guide. Messages starting with [minnow] state who sent them; text from another \
@@ -119,6 +117,7 @@ struct State {
     checking: HashSet<PathBuf>,
     config: Config,
     builds: usize,
+    awake: bool,
     size: (u16, u16),
     aux_rows: u16,
 }
@@ -361,6 +360,29 @@ impl Daemon {
         Ok(())
     }
 
+    /// Claude가 일하는 동안만 PC가 잠들지 않게 한다. 데몬이 끝나면 OS가 푼다.
+    fn keep_awake(&self, held: &mut Option<platform::Awake>, retry: &mut Instant) {
+        let want = {
+            let s = self.lock();
+            s.config.keep_awake && s.agents.iter().any(|a| a.info.tab == Tab::Claude && a.info.status == Status::Working)
+        };
+        if want == held.is_some() || (want && Instant::now() < *retry) {
+            return;
+        }
+        *held = None;
+        if want {
+            match platform::Awake::new() {
+                Ok(a) => *held = Some(a),
+                Err(e) => {
+                    eprintln!("잠자기를 막지 못함: {e}");
+                    *retry = Instant::now() + Duration::from_secs(60);
+                }
+            }
+        }
+        let now = held.is_some();
+        self.update(|s| s.awake = now);
+    }
+
     /// 200ms마다: 상태 보정, 밀린 메시지 전달, 조용히 멈춘 worker 알림, 저장.
     fn tick(self: &Arc<Self>) {
         let now = now_ms();
@@ -573,7 +595,7 @@ fn default_worktrees(root: &Path) -> PathBuf {
 }
 
 fn default_project(root: &Path) -> Project {
-    Project { worktrees: default_worktrees(root), setup: None, install: true, copy: Vec::new() }
+    Project { worktrees: default_worktrees(root), setup: None, install: true, copy: Vec::new(), folder: false }
 }
 
 fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
@@ -984,7 +1006,7 @@ fn launch(d: &D, id: &str) -> Result<()> {
             }
         }
     });
-    let term = Term::new(rows, cols, SCROLLBACK, config.image_mb * 1_000_000)?;
+    let term = Term::new(rows, cols, config.scrollback_mb * 1_000_000, config.image_mb * 1_000_000)?;
     let pid = child.process_id();
     let group = match platform::Group::new(&*child) {
         Ok(g) => g,
@@ -1204,7 +1226,8 @@ fn watch(
     let ((r1, screen), (r2, aux)) = (read(focus), read(aux));
     let (spaces, agents) = (s.spaces.clone(), list(&s));
     let version = env!("CARGO_PKG_VERSION").into();
-    Ok(Snapshot { version, rev: s.rev, screen_rev: (r1, r2), spaces, agents, screen, aux, inbox: unread(&s) })
+    let projects = s.projects.iter().map(|(k, p)| ProjectRef { root: k.clone(), folder: p.folder }).collect();
+    Ok(Snapshot { version, rev: s.rev, screen_rev: (r1, r2), spaces, agents, screen, aux, inbox: unread(&s), awake: s.awake, projects })
 }
 
 fn pr_due(x: &Space, now: u64, every: u64) -> bool {
@@ -1528,13 +1551,19 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                         }
                         "plugins" => c.plugins = v,
                         "shell" => c.shell = v,
-                        "check-merged" | "check-ci" | "check-review" | "check-conflict" => {
+                        "scrollback-mb" => {
+                            let n: usize = v.parse().context("숫자가 아님")?;
+                            anyhow::ensure!((1..=100).contains(&n), "1에서 100 사이로 적어야 함");
+                            c.scrollback_mb = n;
+                        }
+                        "check-merged" | "check-ci" | "check-review" | "check-conflict" | "keep-awake" => {
                             let on = match v.as_str() {
                                 "on" => true,
                                 "off" => false,
                                 _ => bail!("on 또는 off로 적어야 함"),
                             };
                             match k.as_str() {
+                                "keep-awake" => c.keep_awake = on,
                                 "check-merged" => c.check_merged = on,
                                 "check-ci" => c.check_ci = on,
                                 "check-review" => c.check_review = on,
@@ -1650,6 +1679,36 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             d.changed.notify_all();
             serde_json::to_value(mail)?
         }
+        Op::Mail { ids, set } => {
+            if from.is_some() {
+                bail!("사용자만 할 수 있음");
+            }
+            d.update(|s| {
+                let waits: Vec<u64> = s
+                    .messages
+                    .iter()
+                    .filter(|m| m.kind == Kind::Question && !m.answered)
+                    .filter(|m| s.agents.iter().any(|a| a.info.id == m.from && a.info.status.live()))
+                    .map(|m| m.id)
+                    .collect();
+                let picked = |m: &Message| m.to == USER && ids.contains(&m.id);
+                match set {
+                    // 답을 기다리는 질문은 지우지 않는다. worker가 끝없이 기다리게 된다.
+                    Mark::Clear => s.messages.retain(|m| !picked(m) || waits.contains(&m.id)),
+                    _ => {
+                        let to = if set == Mark::Read { Delivery::Delivered } else { Delivery::Queued };
+                        s.messages.iter_mut().filter(|m| picked(m)).for_each(|m| m.delivery = to);
+                    }
+                }
+            });
+            Value::Null
+        }
+        Op::Pids => {
+            let s = d.lock();
+            let all: BTreeMap<&str, Vec<u32>> =
+                s.agents.iter().filter_map(|a| Some((a.info.id.as_str(), a.rt.as_ref()?.group.pids()))).collect();
+            serde_json::to_value(all)?
+        }
         Op::RemoveWorktree { cwd, target, force } => remove_worktree(d, from, &cwd, &target, force)?,
         Op::Spaces => serde_json::to_value(&d.lock().spaces)?,
         Op::EditSpace { space, title, memo } => {
@@ -1742,7 +1801,12 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             if from.is_some() && set.is_some() {
                 bail!("프로젝트 설정은 사용자만 바꿀 수 있음");
             }
-            let root = git::main_root(&cwd)?;
+            let folder = set.as_ref().is_some_and(|x| x.folder) || d.lock().projects.get(&*cwd.to_string_lossy()).is_some_and(|p| p.folder);
+            let root = match git::main_root(&cwd) {
+                Ok(root) => root,
+                Err(_) if folder && cwd.is_absolute() && cwd.is_dir() => cwd,
+                Err(e) => return Err(e),
+            };
             if let Some(p) = set.as_ref().and_then(|x| x.worktrees.as_ref()) {
                 workspace::check_location(&root, p)?;
             }
@@ -1753,6 +1817,7 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             d.update(|s| {
                 if let Some(x) = set {
                     let p = s.projects.entry(key.clone()).or_insert_with(|| default_project(&root));
+                    p.folder = x.folder || p.folder;
                     if let Some(w) = x.worktrees {
                         p.worktrees = w;
                     }
@@ -1768,6 +1833,18 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             })
         }
         Op::Projects => serde_json::to_value(&d.lock().projects)?,
+        Op::DropProject { root } => {
+            if from.is_some() {
+                bail!("프로젝트는 사용자만 제거할 수 있음");
+            }
+            d.update(|s| {
+                if s.spaces.iter().any(|x| x.root.as_ref().unwrap_or(&x.path) == Path::new(&root)) {
+                    bail!("이 프로젝트의 워크스페이스를 먼저 닫거나 지워야 함");
+                }
+                s.projects.remove(&root).map(drop).context("등록되지 않은 프로젝트")
+            })?;
+            Value::Null
+        }
         Op::Hook { run, event } => {
             let me = caller()?;
             d.update(|s| on_hook(d, s, me, run, &event))?;
@@ -1920,6 +1997,7 @@ pub fn run() -> Result<()> {
             next_run: now_ms(), // 데몬을 다시 켜도 이전 실행의 hook과 겹치지 않는다.
             config: saved.config,
             builds: 0,
+            awake: false,
             size: (40, 120),
             aux_rows: 10,
         }),
@@ -1945,9 +2023,12 @@ pub fn run() -> Result<()> {
     }
     let ticker = d.clone();
     thread::spawn(move || {
+        let mut awake = None;
+        let mut retry = Instant::now();
         loop {
             thread::sleep(Duration::from_millis(200));
             ticker.tick();
+            ticker.keep_awake(&mut awake, &mut retry);
         }
     });
     for conn in listener.incoming() {

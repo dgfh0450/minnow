@@ -128,7 +128,7 @@ async function renamePath(root, from, name) {
 }
 async function removePath(e) {
   const root = space().path, open = docsUnder(e.path), lost = open.filter(x => unsaved(x.d));
-  if (!await ask(`"${e.name}"을(를) 휴지통으로 보낼까요?`, `${e.path}${e.dir ? '\n\n폴더 안의 파일도 모두 함께 갑니다.' : ''}${lost.length ? `\n\n저장하지 않은 내용은 사라집니다: ${lost.map(x => x.d.title).join(', ')}` : ''}`, '휴지통으로 보내기', true)) return;
+  if (!await ask(`"${e.name}"을(를) 휴지통으로 보낼까요?`, `${e.path}${e.dir ? '\n\n폴더 안의 파일도 모두 함께 갑니다.' : ''}${lost.length ? `\n\n저장하지 않은 내용은 사라집니다: ${lost.map(x => x.d.title).join(', ')}` : ''}`, '휴지통으로 보내기', true, lost.length ? undefined : 'file')) return;
   try { await invoke('remove_path', { root, path: e.path, forever: false }); } catch (why) {
     if (String(why) === '취소했습니다') return;
     if (!await ask('휴지통으로 보내지 못했습니다', `${why}\n\n${e.path}\n\n영구 삭제할까요? 되돌릴 수 없습니다.`, '영구 삭제', true)) return;

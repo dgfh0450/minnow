@@ -106,9 +106,12 @@ function sessionRow(s) {
   const quote = (label, t) => t && h('div.quote', {}, h('div.row', {}, h('b', {}, label), iconButton('copy', '복사', () => copyText(t), '.small')), h('p.text', {}, marked_(t)));
   return h(`div.session${open ? '.open' : ''}${a && live(a) ? '.live' : ''}`, { oncontextmenu: e => sessionMenu(e, s) },
     h('button.head', { 'aria-expanded': String(open), onclick: () => { if (!H.open.delete(s.id)) H.open.add(s.id); drawPanel(); } },
-      h('span.title', { title: s.title }, a && live(a) && h(`span.dot.${a.status}`, { title: LABEL[a.status] }), marked_(s.title || (s.turns ? '제목 없음' : '빈 세션'))),
+      h('span.title', { title: s.title }, marked_(s.title || (s.turns ? '제목 없음' : '빈 세션'))),
       h('span.said', {}, text ? [role === 'user' ? h('b', {}, '나: ') : '', ...marked_(text)] : s.turns ? '대화 미리보기를 사용할 수 없습니다' : '대화가 저장되지 않음'),
-      h('span.meta', {}, [longAgo(when(s, H.sort)), x ? x.title : folderName(s.cwd), s.branch, shortModel(s.model), s.turns > 0 && `메시지 ${s.turns}`].filter(Boolean).join(' · '))),
+      h('span.meta', {}, h('span.kind', { title: a && live(a) ? `Claude · ${LABEL[a.status]}` : 'Claude' }, icon('claude'), a && live(a) && h(`span.dot.${a.status}`)),
+        s.model && h('span.model', { title: s.model }, shortModel(s.model)),
+        (x || s.cwd) && h('span.place', { title: s.cwd }, icon(x ? 'layers' : 'folder'), h('span', {}, x ? x.title : folderName(s.cwd))), s.branch && h('span.place.at', { title: s.branch }, icon('branch'), h('span', {}, s.branch)), h('span.gap'),
+        s.turns > 0 && h('span.num', { title: `메시지 ${s.turns}개` }, icon('chat'), String(s.turns)), h('span.num', { title: new Date(when(s, H.sort)).toLocaleString('ko') }, icon('history'), longAgo(when(s, H.sort))))),
     h('span.more', {}, iconButton('more', '더 보기', e => sessionMenu(e, s), '.small')),
     open && h('div.detail', {}, quote('첫 프롬프트', s.first_prompt), s.last_prompt !== s.first_prompt && quote('최근 프롬프트', s.last_prompt),
       h('small.dim', { title: s.cwd }, s.cwd), h('div.row', {}, h('button.btn.go', { onclick: () => resumeSession(s) }, a ? '원래 창으로 이동' : '새 탭에서 재개'))));

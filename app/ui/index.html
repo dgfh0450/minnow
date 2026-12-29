@@ -12,6 +12,7 @@
   <aside id="side">
     <div id="search-box"><input id="search" placeholder="워크스페이스 검색" spellcheck="false" aria-label="worktree 검색"></div>
     <div id="list"></div>
+    <div id="activity" hidden></div>
   </aside>
   <div class="grip" id="grip-side"></div>
   <main id="center">
@@ -31,9 +32,10 @@
   </aside>
   <div id="window-buttons"></div>
   <footer id="status"></footer>
+  <div id="settings" hidden></div>
 </div>
 <div id="menu" hidden></div>
-<div id="toast" role="status" hidden></div>
+<div id="toast" popover="manual" role="status" hidden></div>
 <script src="term.js"></script>
 <script src="editor.js"></script>
 <script src="viewer.js"></script>
@@ -45,6 +47,10 @@
 <script src="tasks.js"></script>
 <script src="graph.js"></script>
 <script src="find.js"></script>
+<script src="project.js"></script>
+<script src="activity.js"></script>
+<script src="usage.js"></script>
+<script src="settings.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

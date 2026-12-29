@@ -46,6 +46,8 @@ pub struct Watcher {
     /// None이면 아직 첫 상태를 모른다. 이미 있던 일은 알리지 않는다.
     known: Option<HashMap<String, Seen>>,
     inbox: usize,
+    /// 알린 메시지 중 마지막 번호. 읽지 않음으로 되돌린 것을 새 메시지로 알리지 않는다.
+    last: u64,
 }
 
 struct Seen {
@@ -103,9 +105,14 @@ impl Watcher {
             }
         }
         if !first && inbox > self.inbox && set.on && set.ask && visible.is_none() {
-            let from = mail().map(|m| (agents.iter().find(|a| a.id == m.from).map_or(m.from.clone(), |a| a.shown_name().to_string()), m.body));
+            let new = mail();
+            let old = new.as_ref().is_some_and(|m| m.id <= self.last);
+            self.last = new.as_ref().map_or(self.last, |m| m.id.max(self.last));
+            let from = new.map(|m| (agents.iter().find(|a| a.id == m.from).map_or(m.from.clone(), |a| a.shown_name().to_string()), m.body));
             let (who, body) = from.unwrap_or_else(|| ("minnow".into(), "받은 메시지를 확인하세요".into()));
-            acts.push(Act::Show(Note { tag: INBOX.into(), title: cut(&format!("{who} - 새 메시지"), 80), body: cut(&plain(&body), 180) }));
+            if !old {
+                acts.push(Act::Show(Note { tag: INBOX.into(), title: cut(&format!("{who} - 새 메시지"), 80), body: cut(&plain(&body), 180) }));
+            }
         } else if inbox == 0 && self.inbox > 0 {
             acts.push(Act::Clear(INBOX.into()));
         }
