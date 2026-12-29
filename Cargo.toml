@@ -1,0 +1,32 @@
+[package]
+name = "minnow"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Claude Code 여러 개를 데몬에서 돌리는 가벼운 작업 환경"
+
+[workspace]
+members = ["app"]
+exclude = ["spikes"]
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+# 해석부. 공식 사전 빌드를 받아 정적 링크한다 (.cargo/config.toml 참고).
+ghostty-vt = { version = "0.9", features = ["png"] }
+interprocess = "2.4"
+portable-pty = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+strip = true

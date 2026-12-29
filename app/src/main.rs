@@ -1,0 +1,164 @@
+//! 데스크톱 창. 데몬이 보내는 스냅샷을 화면(ui/)에 넘기고, 화면의 요청을 데몬에 전한다.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::{Mutex, MutexGuard},
+};
+
+use anyhow::Result;
+use minnow::{connect, git, panel, proto::*};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
+use tauri_plugin_dialog::DialogExt;
+
+type Answer = Result<Value, String>;
+
+#[derive(Default)]
+struct App {
+    /// 키 입력처럼 순서가 중요한 짧은 요청에 쓰는 연결.
+    client: Mutex<Option<Client>>,
+    /// 화면을 받을 탭과 보조 터미널.
+    focus: Mutex<(Option<String>, Option<String>)>,
+    /// 화면을 새로 고치면 올라가서 앞서 돌던 watch를 끝낸다.
+    watch: Mutex<u64>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn answer(r: Result<Value>) -> Answer {
+    r.map_err(|e| format!("{e:#}"))
+}
+
+impl App {
+    fn call(&self, op: Op) -> Result<Value> {
+        let mut slot = lock(&self.client);
+        let client = match &mut *slot {
+            Some(c) => c,
+            None => slot.insert(connect()?),
+        };
+        let result = client.call(op);
+        // 데몬이 거절한 것인지 연결이 끊긴 것인지는 다시 물어봐야 안다.
+        if result.is_err() && client.call(Op::Ping).is_err() {
+            *slot = None;
+        }
+        result
+    }
+}
+
+/// 동기 명령이라 부른 순서대로 처리된다.
+#[tauri::command]
+fn call(app: State<App>, op: Op) -> Answer {
+    answer(app.call(op))
+}
+
+/// 오래 걸릴 수 있는 요청. 입력을 막지 않게 따로 연결한다.
+#[tauri::command]
+async fn call_slow(op: Op) -> Answer {
+    background(move || connect()?.call(op)).await
+}
+
+async fn background(f: impl FnOnce() -> Result<Value> + Send + 'static) -> Answer {
+    spawn_blocking(move || answer(f())).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn focus(app: State<App>, main: Option<String>, aux: Option<String>) -> Answer {
+    *lock(&app.focus) = (main, aux);
+    answer(app.call(Op::Poke)) // 기다리는 watch를 깨워 새 화면을 받는다.
+}
+
+/// 바뀔 때마다 스냅샷을 보낸다. 끊기면 `{"lost": 이유}`를 보내고 끝난다.
+#[tauri::command]
+fn watch(handle: AppHandle, app: State<App>, out: Channel<Value>) {
+    let mine = {
+        let mut n = lock(&app.watch);
+        *n += 1;
+        *n
+    };
+    std::thread::spawn(move || {
+        let app = handle.state::<App>();
+        let run = || -> Result<()> {
+            let mut client = connect()?;
+            let (mut seen, mut seen_screen) = (0, (0, 0));
+            let mut first = true;
+            loop {
+                let (focus, aux) = lock(&app.focus).clone();
+                let v = client.call(Op::Watch { seen, seen_screen, focus, aux })?;
+                if *lock(&app.watch) != mine {
+                    return Ok(());
+                }
+                let screen = |i: usize| v["screen_rev"][i].as_u64().unwrap_or(0);
+                let new = (v["rev"].as_u64().unwrap_or(0), (screen(0), screen(1)));
+                // 데몬은 바뀐 것이 없어도 1초마다 답한다.
+                if std::mem::take(&mut first) || new != (seen, seen_screen) {
+                    (seen, seen_screen) = new;
+                    out.send(v)?;
+                }
+            }
+        };
+        if let Err(e) = run() {
+            let _ = out.send(json!({ "lost": format!("{e:#}") }));
+        }
+    });
+}
+
+#[tauri::command]
+async fn tree(root: PathBuf, open: HashSet<PathBuf>) -> Answer {
+    background(move || Ok(serde_json::to_value(panel::tree(&root, &open))?)).await
+}
+
+#[tauri::command]
+async fn changes(cwd: PathBuf, base: Option<String>) -> Answer {
+    background(move || Ok(serde_json::to_value(panel::changes(&cwd, base.as_deref())?)?)).await
+}
+
+#[tauri::command]
+async fn read_file(path: PathBuf) -> Answer {
+    background(move || Ok(serde_json::to_value(panel::open(&path)?)?)).await
+}
+
+#[tauri::command]
+async fn disk_version(path: PathBuf) -> Answer {
+    background(move || Ok(panel::disk_version(&path)?.into())).await
+}
+
+#[tauri::command]
+async fn save_file(path: PathBuf, text: String, known: Option<String>) -> Answer {
+    background(move || Ok(panel::save(&path, &text, known.as_deref())?.into())).await
+}
+
+#[tauri::command]
+async fn original(path: PathBuf, base: Option<String>) -> Answer {
+    background(move || Ok(panel::original(&path, base.as_deref())?.into())).await
+}
+
+#[tauri::command]
+async fn diff(cwd: PathBuf, base: Option<String>) -> Answer {
+    background(move || Ok(serde_json::to_value(git::diff(&cwd, base.as_deref())?)?)).await
+}
+
+#[tauri::command]
+async fn pick_folder(handle: AppHandle) -> Answer {
+    background(move || {
+        let picked = handle.dialog().file().blocking_pick_folder();
+        Ok(picked.and_then(|p| p.into_path().ok()).map_or(Value::Null, |p| p.display().to_string().into()))
+    })
+    .await
+}
+
+fn main() {
+    // minnow 안의 셸에서 열어도 에이전트가 아니라 사용자의 요청으로 보낸다. 아직 스레드가 없다.
+    unsafe { std::env::remove_var("MINNOW_AGENT") };
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(App::default())
+        .invoke_handler(tauri::generate_handler![
+            call, call_slow, focus, watch, tree, changes, read_file, disk_version, save_file, original, diff, pick_folder
+        ])
+        .run(tauri::generate_context!())
+        .expect("창을 열지 못함");
+}

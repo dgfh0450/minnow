@@ -1,0 +1,105 @@
+// 파일 편집기(Monaco). 처음 파일을 열 때 불러오고, 파일을 모두 닫으면 편집기를 없앤다.
+// 자동 완성, 오류 표시 같은 언어 기능은 끄고 문법 색칠만 쓴다.
+
+let monacoReady;
+function loadMonaco() {
+  return monacoReady ||= new Promise((done, bad) => {
+    const base = new URL('vendor/monaco/', location.href).href;
+    const script = document.createElement('script');
+    script.src = `${base}vs/loader.js`;
+    script.onerror = () => { monacoReady = null; bad('편집기를 불러오지 못함'); };
+    script.onload = () => {
+      window.require.config({ paths: { vs: `${base}vs` }, 'vs/nls': { availableLanguages: { '*': 'ko' } } });
+      window.require(['vs/editor/editor.main'], () => { setupMonaco(base); done(); }, e => { monacoReady = null; bad(`편집기를 불러오지 못함: ${e}`); });
+    };
+    document.head.append(script);
+  });
+}
+
+function setupMonaco(base) {
+  // Monaco가 불러와지면서 blob: worker를 쓰도록 바꿔 놓는데, 앱의 보안 정책(CSP)이 막으므로 파일을 직접 쓴다.
+  window.MonacoEnvironment = { getWorker: () => new Worker(`${base}vs/assets/editor.worker-Be8ye1pW.js`, { type: 'module' }) };
+  const off = Object.fromEntries(['completionItems', 'hovers', 'documentSymbols', 'definitions', 'references', 'documentHighlights', 'rename',
+    'diagnostics', 'documentRangeFormattingEdits', 'documentFormattingEdits', 'signatureHelp', 'onTypeFormattingEdits', 'codeActions', 'inlayHints',
+    'links', 'colors', 'foldingRanges', 'selectionRanges'].map(k => [k, false]));
+  const { typescript: t, css: c, html: m, json: j } = monaco;
+  for (const d of [t.typescriptDefaults, t.javascriptDefaults, c.cssDefaults, c.scssDefaults, c.lessDefaults, m.htmlDefaults, m.handlebarDefaults, m.razorDefaults])
+    d.setModeConfiguration(off);
+  j.jsonDefaults.setModeConfiguration({ ...off, tokens: true }); // JSON은 색칠도 여기에 들어 있다.
+  monaco.languages.register({ id: 'ini', extensions: ['.toml', '.env', '.editorconfig'], filenames: ['Cargo.lock', '.gitconfig', '.npmrc'] });
+  monaco.languages.register({ id: 'html', extensions: ['.vue', '.svelte'] });
+  monaco.editor.defineTheme('minnow', { base: 'vs-dark', inherit: true, rules: [], colors: {
+    'editor.background': '#111111', 'editorGutter.background': '#111111', 'editor.lineHighlightBackground': '#1b1b1b', 'editor.lineHighlightBorder': '#00000000',
+    'editorWidget.background': '#222222', 'editorStickyScroll.background': '#161616', 'diffEditor.insertedLineBackground': '#2c3a2499', 'diffEditor.removedLineBackground': '#4b1c1c99',
+  } });
+}
+
+const editorOptions = () => ({
+  theme: 'minnow', fontFamily: FONT, fontSize: main.size, automaticLayout: true, scrollBeyondLastLine: false, minimap: { enabled: false },
+  smoothScrolling: true, renderLineHighlight: 'all', padding: { top: 8, bottom: 8 }, fixedOverflowWidgets: true, unicodeHighlight: { ambiguousCharacters: false },
+  quickSuggestions: false, suggestOnTriggerCharacters: false, wordBasedSuggestions: 'off', parameterHints: { enabled: false }, hover: { enabled: 'off' },
+  codeLens: false, inlayHints: { enabled: 'off' }, lightbulb: { enabled: 'off' }, occurrencesHighlight: 'off', links: false,
+});
+
+/** 화면에 하나만 두고 파일마다 내용(model)만 바꾼다. */
+const Editor = {
+  box: Object.assign(document.createElement('div'), { className: 'editor' }),
+  plain: null, compare: null, doc: null,
+
+  /** d: {path, text, readonly, comparing, original, onedit} */
+  async show(d, focus) {
+    this.want = d;
+    await loadMonaco();
+    if (this.want !== d || d.closed) return; // 불러오는 사이 다른 탭으로 옮겼다.
+    if (!d.model) {
+      // 같은 파일을 닫았다 다시 열 때 남은 것이 있으면 이름이 겹친다.
+      const uri = monaco.Uri.file(d.path);
+      monaco.editor.getModel(uri)?.dispose();
+      d.model = monaco.editor.createModel(d.text, undefined, uri);
+      d.text = null;
+      d.saved = d.model.getAlternativeVersionId();
+      d.model.onDidChangeContent(() => d.onedit());
+    }
+    if (this.doc === d && this.mode === !!d.comparing) { if (focus) this.active()?.focus(); return; }
+    this.leave();
+    this.doc = d;
+    this.mode = !!d.comparing;
+    if (d.comparing) {
+      d.base ||= monaco.editor.createModel(d.original, d.model.getLanguageId());
+      this.compare = monaco.editor.createDiffEditor(this.box, { ...editorOptions(), readOnly: d.readonly, renderSideBySide: true, useInlineViewWhenSpaceIsLimited: true });
+      this.compare.setModel({ original: d.base, modified: d.model });
+    } else {
+      this.plain = monaco.editor.create(this.box, { ...editorOptions(), model: d.model, readOnly: d.readonly });
+      if (d.view) this.plain.restoreViewState(d.view);
+    }
+    if (focus) this.active().focus();
+  },
+  active() { return this.plain || this.compare?.getModifiedEditor(); },
+  /** 보던 자리를 기억하고 편집기를 치운다. 내용은 남는다. */
+  leave() {
+    if (this.plain && this.doc && !this.doc.closed) this.doc.view = this.plain.saveViewState();
+    this.plain?.dispose();
+    this.compare?.dispose();
+    this.plain = this.compare = this.doc = null;
+  },
+  close(d) {
+    d.closed = true;
+    if (this.doc === d) this.leave();
+    d.model?.dispose();
+    d.base?.dispose();
+    d.model = d.base = null;
+  },
+  dirty: d => !!d.model && d.model.getAlternativeVersionId() !== d.saved,
+  // BOM과 줄바꿈 방식을 그대로 지킨다.
+  text: d => d.model.getValue(monaco.editor.EndOfLinePreference.TextDefined, true),
+  /** 디스크의 새 내용으로 바꾼다. 되돌리기로 이전 내용을 볼 수 있다. */
+  replace(d, text) {
+    const view = this.doc === d ? this.plain?.saveViewState() : null;
+    const body = text.replace(/^\ufeff/, '');
+    d.model.pushEditOperations([], [{ range: d.model.getFullModelRange(), text: body }], () => null);
+    d.model.pushEOL(/\r\n/.test(body) ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+    d.saved = d.model.getAlternativeVersionId();
+    if (view) this.plain.restoreViewState(view);
+  },
+  fontSize() { this.active()?.updateOptions({ fontSize: main.size }); },
+};

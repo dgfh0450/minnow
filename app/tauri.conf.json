@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "minnow",
+  "identifier": "dev.minnow.app",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "minnow",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 720,
+        "minHeight": 420,
+        "decorations": false,
+        "backgroundColor": "#2a2a2a"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": { "active": true, "targets": ["app", "dmg"], "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"] }
+}

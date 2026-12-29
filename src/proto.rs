@@ -1,0 +1,359 @@
+//! 데몬과 GUI/CLI/hook이 주고받는 한 줄 JSON.
+use std::{
+    io::{BufRead, BufReader, Write},
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::{Context, Result, bail};
+use interprocess::local_socket::Stream;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+
+use crate::{github::Pr, term::Frame};
+
+pub const USER: &str = "user";
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Preparing,
+    /// 실행 수 제한에 걸려 자리를 기다림.
+    Waiting,
+    Starting,
+    /// 셸 터미널.
+    Running,
+    Working,
+    Idle,
+    NeedsApproval,
+    /// 메모리를 아끼려고 프로세스를 끝냄. 메시지가 오면 세션을 이어서 연다.
+    Sleeping,
+    Exited,
+    Failed,
+}
+
+impl Status {
+    pub fn live(self) -> bool {
+        !matches!(self, Self::Exited | Self::Failed)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Preparing => "준비 중",
+            Self::Waiting => "순서 대기",
+            Self::Sleeping => "자는 중",
+            Self::Starting => "시작 중",
+            Self::Running => "실행 중",
+            Self::Working => "작업 중",
+            Self::Idle => "대기 중",
+            Self::NeedsApproval => "확인 필요",
+            Self::Exited => "종료됨",
+            Self::Failed => "실패",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tab {
+    #[default]
+    Claude,
+    Shell,
+    /// worktree마다 하나인 보조 터미널.
+    Aux,
+}
+
+/// 작업 폴더 하나. 대개 worktree이며 탭 여러 개와 보조 터미널 하나를 가진다.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Space {
+    pub id: String,
+    pub title: String,
+    /// 준비가 끝나기 전에는 비어 있다.
+    pub path: PathBuf,
+    /// 원래 저장소. Git 저장소가 아니면 None.
+    pub root: Option<PathBuf>,
+    /// 원래 저장소가 아니라 따로 만든 worktree인지.
+    pub linked: bool,
+    pub branch: Option<String>,
+    /// worktree를 만들 때의 커밋. diff의 기준이 된다.
+    pub base_commit: Option<String>,
+    pub memo: Option<String>,
+    /// 만들 때 복사한 파일과 그때의 해시.
+    pub copied: Vec<(String, u64)>,
+    pub pr: Option<Pr>,
+    pub pr_at: u64,
+    pub pr_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Project {
+    pub worktrees: PathBuf,
+    pub setup: Option<String>,
+    /// 잠금 파일에 맞는 설치 명령을 자동으로 실행할지.
+    pub install: bool,
+    /// 새 worktree로 복사할 파일 (`.env` 등).
+    pub copy: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ProjectSet {
+    pub worktrees: Option<PathBuf>,
+    /// 빈 문자열이면 지운다.
+    pub setup: Option<String>,
+    pub install: Option<bool>,
+    pub copy: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub tab: Tab,
+    #[serde(default)]
+    pub space: String,
+    pub cwd: PathBuf,
+    pub status: Status,
+    pub since: u64,
+    pub session_id: Option<String>,
+    pub model: Option<String>,
+    pub permission_mode: Option<String>,
+    /// worker라면 결과를 받을 상대(에이전트 id 또는 "user").
+    pub coordinator: Option<String>,
+    pub task_open: bool,
+    pub last_message: Option<String>,
+    pub note: Option<String>,
+    pub attention: bool,
+    #[serde(default)]
+    pub queued: usize,
+    /// 대화가 한 번이라도 있어 --resume으로 이어 갈 수 있음.
+    #[serde(default)]
+    pub resumable: bool,
+    /// None이면 설정의 기본값. "all", "none", 또는 MCP 설정 파일 경로.
+    #[serde(default)]
+    pub mcp: Option<String>,
+    /// None이면 설정의 기본값. "all", "none", 또는 쉼표로 나눈 플러그인 이름.
+    #[serde(default)]
+    pub plugins: Option<String>,
+    #[serde(default)]
+    pub pid: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Task,
+    Message,
+    Question,
+    Reply,
+    Done,
+    Notice,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    Queued,
+    Sending,
+    Delivered,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Message {
+    pub id: u64,
+    pub from: String,
+    pub to: String,
+    pub kind: Kind,
+    pub body: String,
+    pub at: u64,
+    pub delivery: Delivery,
+    /// 질문이라면 답을 받았는지.
+    pub answered: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NewAgent {
+    pub cwd: PathBuf,
+    pub tab: Tab,
+    /// 이미 있는 worktree에 탭으로 연다.
+    pub space: Option<String>,
+    /// 새 worktree를 만든다. `branch`나 `issue`가 있어도 만든다.
+    pub worktree: bool,
+    pub issue: Option<u64>,
+    pub branch: Option<String>,
+    pub base: Option<String>,
+    pub name: Option<String>,
+    pub task: Option<String>,
+    pub model: Option<String>,
+    pub permission_mode: Option<String>,
+    pub mcp: Option<String>,
+    pub plugins: Option<String>,
+    pub worker: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct HookEvent {
+    pub name: String,
+    pub session_id: Option<String>,
+    pub tool: Option<String>,
+    /// tool_input은 클 수 있어 해시만 보낸다.
+    pub input_hash: u64,
+    pub notification: Option<String>,
+    pub last_message: Option<String>,
+    pub from_subagent: bool,
+    pub permission_mode: Option<String>,
+    pub model: Option<String>,
+    /// 백그라운드 작업이나 세션 예약이 남아 있어 프로세스를 끝내면 안 됨.
+    pub background: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// 이만큼 쉬면 재운다. 0이면 재우지 않는다.
+    pub sleep_minutes: u64,
+    /// 동시에 띄울 에이전트 수. 0이면 제한하지 않는다.
+    pub max_running: usize,
+    /// `minnow run`으로 동시에 돌릴 명령 수. 0이면 제한하지 않는다.
+    pub max_builds: usize,
+    /// 에이전트마다 보관할 이미지 한도(MB). 0이면 이미지를 끈다.
+    pub image_mb: u64,
+    pub mcp: String,
+    pub plugins: String,
+    /// 터미널 탭에서 띄울 셸. 비우면 OS 기본값.
+    pub shell: String,
+    /// PR 자동 확인. 모두 꺼져 있으면 `gh`를 스스로 부르지 않는다.
+    pub check_merged: bool,
+    pub check_ci: bool,
+    pub check_review: bool,
+    pub check_conflict: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            sleep_minutes: 0,
+            max_running: 0,
+            max_builds: 2,
+            image_mb: 10,
+            mcp: "all".into(),
+            plugins: "all".into(),
+            shell: String::new(),
+            check_merged: false,
+            check_ci: false,
+            check_review: false,
+            check_conflict: false,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Op {
+    Ping,
+    Shutdown { force: bool },
+    Watch { seen: u64, seen_screen: (u64, u64), focus: Option<String>, aux: Option<String> },
+    Poke,
+    List,
+    New(NewAgent),
+    Input { agent: String, data: String },
+    Paste { agent: String, text: String },
+    /// 보고 있는 탭과 보조 터미널의 크기.
+    Resize { rows: u16, aux_rows: u16, cols: u16, focus: Option<String>, aux: Option<String> },
+    /// 화면에 보이는 이미지의 픽셀(RGBA).
+    Image { agent: String, id: u32 },
+    /// 빌드 자리를 기다린다. 받은 자리는 이 연결이 끊길 때 돌려준다.
+    Slot,
+    Scroll { agent: String, delta: i32 },
+    Stop { agent: String },
+    Resume { agent: String },
+    Sleep { agent: String },
+    Config { set: Option<(String, String)> },
+    Forget { agent: String },
+    Deliver { agent: String },
+    Send { to: String, body: String },
+    Ask { question: String },
+    Reply { id: u64, body: String },
+    Done { summary: String, failed: bool },
+    Read { agent: String, lines: usize },
+    Inbox { mark_read: bool },
+    RemoveWorktree { cwd: PathBuf, target: String, force: bool },
+    Spaces,
+    /// 표시 이름이나 메모를 바꾼다.
+    EditSpace { space: String, title: Option<String>, memo: Option<String> },
+    ForgetSpace { space: String },
+    /// 사용자가 이 worktree의 탭으로 전환했다.
+    Visit { space: String },
+    /// PR을 지금 확인한다.
+    CheckPr { space: String, wait: bool },
+    /// 실패한 CI를 에이전트에게 알린다.
+    SendCi { space: String, agent: String },
+    Project { cwd: PathBuf, set: Option<ProjectSet> },
+    Projects,
+    Hook { run: u64, event: HookEvent },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Request {
+    /// minnow 안의 에이전트가 호출했다면 그 id.
+    pub from: Option<String>,
+    #[serde(flatten)]
+    pub op: Op,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Response {
+    Ok(Value),
+    Err(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScreenData {
+    pub agent: String,
+    pub frame: Frame,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub rev: u64,
+    pub screen_rev: (u64, u64),
+    pub spaces: Vec<Space>,
+    pub agents: Vec<AgentInfo>,
+    pub screen: Option<ScreenData>,
+    pub aux: Option<ScreenData>,
+    pub inbox: usize,
+}
+
+/// 요청 하나에 응답 하나만 오가는 연결.
+pub struct Client {
+    stream: BufReader<Stream>,
+    from: Option<String>,
+}
+
+impl Client {
+    pub fn new(stream: Stream) -> Self {
+        let from = std::env::var("MINNOW_AGENT").ok().filter(|s| !s.is_empty());
+        Self { stream: BufReader::new(stream), from }
+    }
+
+    pub fn call(&mut self, op: Op) -> Result<Value> {
+        let mut line = serde_json::to_string(&Request { from: self.from.clone(), op })?;
+        line.push('\n');
+        self.stream.get_mut().write_all(line.as_bytes()).context("데몬에 보내지 못함")?;
+        let mut answer = String::new();
+        if self.stream.read_line(&mut answer).context("데몬 응답을 읽지 못함")? == 0 {
+            bail!("데몬이 연결을 끊음");
+        }
+        match serde_json::from_str(&answer)? {
+            Response::Ok(v) => Ok(v),
+            Response::Err(e) => bail!(e),
+        }
+    }
+
+    pub fn get<T: DeserializeOwned>(&mut self, op: Op) -> Result<T> {
+        Ok(serde_json::from_value(self.call(op)?)?)
+    }
+}

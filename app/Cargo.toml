@@ -1,0 +1,16 @@
+[package]
+name = "minnow-app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "minnow 데스크톱 화면"
+
+[dependencies]
+anyhow = "1"
+minnow = { path = ".." }
+serde_json = "1"
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6"] }
+tauri-plugin-dialog = "2"
+
+[build-dependencies]
+tauri-build = "2"

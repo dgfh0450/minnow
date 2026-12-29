@@ -1,0 +1,6 @@
+# libghostty-vt의 Windows 사전 빌드는 GNU ABI라서 link.exe 대신 Rust에 든 lld로 링크한다.
+[env]
+GHOSTTY_VT_PREBUILT_MSVC = "1"
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"

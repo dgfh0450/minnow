@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>minnow</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="head-left" data-tauri-drag-region></header>
+  <nav id="rail"></nav>
+  <aside id="side">
+    <div id="search-box"><input id="search" placeholder="검색" spellcheck="false" aria-label="worktree 검색"></div>
+    <div id="list"></div>
+  </aside>
+  <div class="grip" id="grip-side"></div>
+  <main id="center">
+    <div id="tabs" data-tauri-drag-region></div>
+    <div id="work">
+      <div id="main" class="term"></div>
+      <div id="blank"></div>
+      <div id="aux-bar"></div>
+      <div id="aux" class="term"></div>
+      <div id="doc"></div>
+    </div>
+  </main>
+  <div class="grip" id="grip-panel"></div>
+  <aside id="panel">
+    <div id="panel-head" data-tauri-drag-region></div>
+    <div id="panel-body"></div>
+  </aside>
+  <div id="window-buttons"></div>
+  <footer id="status"></footer>
+</div>
+<div id="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script src="term.js"></script>
+<script src="editor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

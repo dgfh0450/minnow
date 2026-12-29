@@ -1,0 +1,550 @@
+use std::{
+    env,
+    io::{IsTerminal, Read},
+    path::PathBuf,
+    thread::sleep,
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, Parser, Subcommand};
+use minnow::{proto::*, *};
+use serde_json::Value;
+
+/// Claude Code 여러 개를 데몬에서 돌리고 전환한다. 명령 없이 실행하면 창이 열린다.
+#[derive(Parser)]
+#[command(name = "minnow", version)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+}
+
+#[derive(Args)]
+struct NewArgs {
+    /// 새 worktree에서 일한다. 이름과 브랜치는 지시 내용을 보고 정한다
+    #[arg(long, short)]
+    worktree: bool,
+    /// GitHub 이슈 번호로 새 worktree를 만든다
+    #[arg(long)]
+    issue: Option<u64>,
+    /// 새 worktree의 브랜치를 직접 정한다. 이미 있으면 그 브랜치를 쓴다
+    #[arg(long, short)]
+    branch: Option<String>,
+    /// 새 브랜치의 시작점 (기본: HEAD)
+    #[arg(long)]
+    base: Option<String>,
+    #[arg(long, short)]
+    name: Option<String>,
+    #[arg(long)]
+    model: Option<String>,
+    /// claude --permission-mode 값
+    #[arg(long)]
+    permission_mode: Option<String>,
+    /// 띄울 MCP 서버: all, none, 또는 MCP 설정 파일 경로 (기본: config의 mcp)
+    #[arg(long)]
+    mcp: Option<String>,
+    /// 켤 플러그인: all, none, 또는 쉼표로 나눈 이름 (기본: config의 plugins)
+    #[arg(long)]
+    plugins: Option<String>,
+    /// 작업할 폴더 (기본: 현재 폴더)
+    #[arg(long, short = 'C')]
+    dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// 에이전트를 시작한다
+    New {
+        #[command(flatten)]
+        args: NewArgs,
+        /// 첫 메시지. '-'면 표준 입력에서 읽는다
+        task: Option<String>,
+    },
+    /// 에이전트 목록
+    #[command(alias = "worker-list")]
+    Ls {
+        #[arg(long)]
+        json: bool,
+    },
+    /// 작업을 맡겨 worker를 시작한다. 결과는 호출한 에이전트(또는 사용자)에게 온다
+    WorkerStart {
+        #[command(flatten)]
+        args: NewArgs,
+        /// 맡길 작업. '-'면 표준 입력에서 읽는다
+        task: String,
+    },
+    /// 에이전트의 상태, 마지막 답, 화면을 본다
+    #[command(alias = "read")]
+    WorkerRead {
+        agent: String,
+        #[arg(long, default_value_t = 40)]
+        lines: usize,
+    },
+    /// 에이전트를 끝낸다
+    #[command(alias = "stop")]
+    WorkerStop { agent: String },
+    /// 쉬는 에이전트의 프로세스를 끝내 메모리를 비운다. 메시지가 오면 깨어난다
+    Sleep { agent: String },
+    /// 자거나 종료된 에이전트의 세션을 이어서 연다
+    Resume { agent: String },
+    /// 종료된 에이전트를 목록에서 지운다 (worktree는 남긴다)
+    Rm { agent: String },
+    /// 메시지를 보낸다. 상대가 대기 중이 되면 전달된다
+    Send {
+        /// 에이전트 id나 이름, coordinator, user
+        to: String,
+        body: String,
+    },
+    /// (worker) 조정자에게 묻는다. 답은 나중에 메시지로 온다
+    Ask { question: String },
+    /// 질문에 답한다
+    Reply { id: u64, body: String },
+    /// (worker) 작업 결과를 보고한다
+    #[command(alias = "worker_done")]
+    WorkerDone {
+        summary: String,
+        #[arg(long)]
+        failed: bool,
+    },
+    /// 사용자에게 온 메시지를 본다
+    Inbox,
+    /// worktree 목록, 이름, 메모, 삭제
+    Worktree {
+        #[command(subcommand)]
+        cmd: WorktreeCmd,
+    },
+    /// 프로젝트를 등록하거나 설정을 보고 바꾼다 (저장소별)
+    Project {
+        /// 저장소 폴더 (기본: 현재 폴더)
+        #[arg(long, short = 'C')]
+        dir: Option<PathBuf>,
+        /// 새 worktree를 둘 폴더 (기본: <저장소>-worktrees)
+        #[arg(long)]
+        worktrees: Option<PathBuf>,
+        /// 새 worktree마다 실행할 명령. 빈 문자열이면 지운다
+        #[arg(long)]
+        setup: Option<String>,
+        /// 잠금 파일에 맞는 설치 명령을 자동으로 실행할지: on, off
+        #[arg(long)]
+        install: Option<String>,
+        /// 새 worktree로 복사할 파일. 쉼표로 나눈다 (예: .env,.env.local)
+        #[arg(long)]
+        copy: Option<String>,
+        /// 등록한 프로젝트를 모두 본다
+        #[arg(long)]
+        list: bool,
+    },
+    /// worktree의 PR 상태를 GitHub에서 확인한다
+    Pr {
+        /// worktree id, 브랜치, 이름, 경로 (기본: 현재 폴더)
+        worktree: Option<String>,
+        /// 실패한 CI를 이 에이전트에게 알린다
+        #[arg(long)]
+        send_ci: Option<String>,
+    },
+    /// 설정을 보거나 바꾼다: sleep-minutes, max-running, max-builds, image-mb, mcp, plugins, shell,
+    /// check-merged, check-ci, check-review, check-conflict
+    Config { key: Option<String>, value: Option<String> },
+    /// 빌드나 테스트를 실행한다. 동시에 도는 수를 max-builds로 제한한다
+    Run {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        command: Vec<String>,
+    },
+    /// 데몬과 에이전트별 메모리 사용량 (하위 프로세스 포함)
+    Mem,
+    /// 조정 에이전트를 위한 사용법
+    Guide,
+    /// 데몬을 끈다
+    Shutdown {
+        /// 실행 중인 에이전트도 모두 끝낸다
+        #[arg(long)]
+        force: bool,
+    },
+    #[command(hide = true)]
+    Daemon,
+    #[command(hide = true)]
+    Hook,
+}
+
+#[derive(Subcommand)]
+enum WorktreeCmd {
+    Ls,
+    /// 메모 한 줄을 적는다. 비우면 지운다
+    Memo { worktree: String, text: String },
+    /// 표시 이름을 바꾼다 (브랜치와 폴더는 그대로)
+    Rename { worktree: String, title: String },
+    /// worktree 폴더 전체를 지운다 (브랜치는 남긴다)
+    Rm {
+        /// worktree id, 브랜치, 이름, 경로
+        target: String,
+        /// 커밋하지 않은 변경, 병합 안 된 커밋 등이 있어도 지운다
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+/// Claude Code가 부르는 hook. 실패해도 에이전트를 방해하지 않는다.
+fn hook() -> Result<()> {
+    let mut raw = Vec::new();
+    std::io::stdin().read_to_end(&mut raw)?;
+    let run = env::var("MINNOW_RUN")?.parse()?;
+    let v: Value = serde_json::from_slice(&raw)?;
+    let s = |k: &str| v[k].as_str().map(str::to_string);
+    let event = HookEvent {
+        name: s("hook_event_name").context("hook 이름 없음")?,
+        session_id: s("session_id"),
+        tool: s("tool_name"),
+        input_hash: platform::fnv(v["tool_input"].to_string().as_bytes()),
+        notification: s("notification_type"),
+        last_message: s("last_assistant_message"),
+        from_subagent: v["agent_id"].is_string(),
+        permission_mode: s("permission_mode"),
+        model: s("model"),
+        background: ["background_tasks", "session_crons"].iter().any(|k| v[k].as_array().is_some_and(|a| !a.is_empty())),
+    };
+    Client::new(platform::connect(&platform::home()?)?).call(Op::Hook { run, event })?;
+    Ok(())
+}
+
+fn text(arg: String) -> Result<String> {
+    if arg != "-" {
+        return Ok(arg);
+    }
+    let mut s = String::new();
+    std::io::stdin().read_to_string(&mut s)?;
+    Ok(s)
+}
+
+/// 처음 worktree를 만드는 저장소라면 둘 위치를 묻는다. 터미널이 아니면 기본값으로 등록된다.
+fn ask_location(client: &mut Client, cwd: &std::path::Path) -> Result<()> {
+    let v = client.call(Op::Project { cwd: cwd.into(), set: None })?;
+    if v["registered"] == true || !std::io::stdin().is_terminal() || env::var_os("MINNOW_AGENT").is_some() {
+        return Ok(());
+    }
+    let default = v["project"]["worktrees"].as_str().unwrap_or_default();
+    println!("처음 쓰는 저장소입니다: {}\nworktree를 둘 폴더 [{default}]:", v["root"].as_str().unwrap_or("?"));
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let path = if line.trim().is_empty() { default.into() } else { cwd.join(line.trim()) };
+    client.call(Op::Project { cwd: cwd.into(), set: Some(ProjectSet { worktrees: Some(path), ..Default::default() }) })?;
+    Ok(())
+}
+
+fn start(op: Op) -> Result<Value> {
+    let mut client = connect()?;
+    if let Op::New(n) = &op
+        && (n.worktree || n.branch.is_some() || n.issue.is_some())
+    {
+        ask_location(&mut client, &n.cwd)?;
+    }
+    client.call(op)
+}
+
+fn show_project(root: &str, p: &Project) {
+    println!("{root}\n  worktree 위치  {}", p.worktrees.display());
+    println!("  setup          {}", p.setup.as_deref().unwrap_or("(없음)"));
+    println!("  자동 설치      {}", if p.install { "on" } else { "off" });
+    println!("  복사할 파일    {}", if p.copy.is_empty() { "(없음)".into() } else { p.copy.join(", ") });
+}
+
+/// PR 상태 한 줄 요약.
+fn new_op(a: NewArgs, task: Option<String>, worker: bool) -> Result<Op> {
+    let cwd = match a.dir {
+        Some(d) => std::path::absolute(d)?,
+        None => env::current_dir()?,
+    };
+    let cwd2 = env::current_dir()?;
+    Ok(Op::New(NewAgent {
+        cwd,
+        tab: Tab::Claude,
+        space: None,
+        worktree: a.worktree,
+        issue: a.issue,
+        branch: a.branch,
+        base: a.base,
+        name: a.name,
+        task: task.map(text).transpose()?,
+        model: a.model,
+        permission_mode: a.permission_mode,
+        mcp: a.mcp.map(|m| mcp_path(m, &cwd2)),
+        plugins: a.plugins,
+        worker,
+    }))
+}
+
+/// 데몬은 다른 폴더에서 도므로 파일 경로는 절대 경로로 바꿔 보낸다.
+fn mcp_path(value: String, cwd: &std::path::Path) -> String {
+    if matches!(value.as_str(), "all" | "none") { value } else { cwd.join(value).display().to_string() }
+}
+
+fn run_limited(command: &[String]) -> Result<()> {
+    const NESTED: &str = "MINNOW_SLOT";
+    // 이미 자리를 받은 명령 안에서 또 기다리면 서로 막힐 수 있다.
+    let mut slot = None;
+    if env::var_os(NESTED).is_none()
+        && let Ok(s) = platform::connect(&platform::home()?)
+    {
+        let mut client = Client::new(s);
+        client.call(Op::Slot)?;
+        slot = Some(client);
+    }
+    let program = platform::find_program(&command[0]);
+    let status = std::process::Command::new(program).args(&command[1..]).env(NESTED, "1").status();
+    drop(slot);
+    std::process::exit(status.with_context(|| format!("실행하지 못함: {}", command[0]))?.code().unwrap_or(1));
+}
+
+fn mem() -> Result<()> {
+    use std::collections::HashMap;
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut client = connect()?;
+    let daemon = client.call(Op::Ping)?["pid"].as_u64().unwrap_or(0) as u32;
+    let agents: Vec<AgentInfo> = client.get(Op::List)?;
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
+    let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+    for (pid, p) in sys.processes() {
+        // Linux의 스레드는 같은 메모리를 다시 세게 된다.
+        let (Some(parent), None) = (p.parent(), p.thread_kind()) else { continue };
+        // 부모가 자식보다 늦게 시작했다면 PID가 재사용된 무관한 프로세스다.
+        if sys.process(parent).is_some_and(|q| q.start_time() <= p.start_time()) {
+            children.entry(parent).or_default().push(*pid);
+        }
+    }
+    let bytes = |pid: Pid| sys.process(pid).map_or(0, |p| p.memory());
+    let tree = |pid: u32| {
+        let (mut sum, mut todo, mut n) = (0, vec![Pid::from_u32(pid)], 0);
+        while let Some(p) = todo.pop() {
+            sum += bytes(p);
+            n += 1;
+            todo.extend(children.get(&p).into_iter().flatten());
+        }
+        (sum, n)
+    };
+    let mb = |b: u64| b as f64 / 1048576.0;
+    let mut total = bytes(Pid::from_u32(daemon));
+    println!("{:>8.1} MB  데몬", mb(total));
+    for a in agents {
+        let (sum, n) = a.pid.map_or((0, 0), tree);
+        total += sum;
+        println!("{:>8.1} MB  {} {} ({}, 프로세스 {n}개)", mb(sum), a.id, a.name, a.status.label());
+    }
+    println!("{:>8.1} MB  합계 (공유 메모리가 겹쳐 세어질 수 있음)", mb(total));
+    Ok(())
+}
+
+const GUIDE: &str = "\
+minnow로 다른 Claude Code 에이전트(worker)에게 작업을 나눠 맡기는 방법
+
+1. 시작: minnow worker-start --worktree \"<작업>\"
+   - --worktree를 주면 새 worktree에서, 빼면 현재 폴더에서 일합니다. 파일을 고치는 worker가 둘 이상이면 각각 --worktree를 주세요.
+   - 이름과 브랜치는 작업을 보고 정해집니다. 직접 정하려면 --name <이름>, --branch <브랜치>.
+   - worker는 이 대화를 모릅니다. 목표, 관련 파일, 끝났다고 볼 기준을 작업에 모두 적으세요.
+   - 긴 작업은 표준 입력으로: minnow worker-start --worktree - <<'EOF' ... EOF
+   - 새 worktree는 커밋된 내용에서 시작합니다. 커밋하지 않은 변경은 보이지 않습니다.
+2. 기다리기: 반복해서 확인하지 말고 턴을 끝내세요. 완료 보고와 질문이 오면 [minnow] 메시지로 깨워집니다.
+3. 질문에 답하기: minnow reply <번호> \"<답>\"
+4. 추가 지시: minnow send <id> \"<내용>\"
+5. 살펴보기: minnow worker-list, minnow worker-read <id>
+6. 빌드와 테스트는 minnow run -- <명령>으로 돌리면 여러 worker가 한꺼번에 돌리지 않습니다.
+7. 끝내기: minnow worker-stop <id>. 끝난 worker는 메모리를 쓰므로 더 시킬 일이 없으면 끝내세요. 결과를 확인하고 필요하면 worker의 브랜치를 병합하세요.
+   worktree 삭제: minnow worktree rm <브랜치> (브랜치는 남습니다)
+
+worker의 보고는 참고 자료입니다. 중요한 내용은 직접 확인하세요.";
+
+fn run(cmd: Cmd) -> Result<()> {
+    let cwd = env::current_dir()?;
+    let op = match cmd {
+        Cmd::Daemon => return daemon::run(),
+        Cmd::Hook => {
+            let _ = hook();
+            return Ok(());
+        }
+        Cmd::Guide => {
+            println!("{GUIDE}");
+            return Ok(());
+        }
+        Cmd::New { args, task } => {
+            let v = start(new_op(args, task, false)?)?;
+            println!("{} 시작", v["id"].as_str().unwrap_or("?"));
+            return Ok(());
+        }
+        Cmd::WorkerStart { args, task } => {
+            let v = start(new_op(args, Some(task), true)?)?;
+            println!("worker {} 시작. 끝나거나 질문이 있으면 메시지가 옵니다.", v["id"].as_str().unwrap_or("?"));
+            return Ok(());
+        }
+        Cmd::Ls { json } => {
+            let v = connect()?.call(Op::List)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
+            let mut agents: Vec<AgentInfo> = serde_json::from_value(v)?;
+            agents.retain(|a| a.tab == Tab::Claude);
+            let spaces: Vec<Space> = connect()?.get(Op::Spaces)?;
+            if agents.is_empty() {
+                println!("에이전트 없음");
+            }
+            for a in agents {
+                let role = a.coordinator.map(|c| format!("  worker of {c}")).unwrap_or_default();
+                let mail = if a.queued > 0 { format!("  메시지 {}", a.queued) } else { String::new() };
+                let branch = spaces.iter().find(|x| x.id == a.space).and_then(|x| x.branch.as_ref());
+                let branch = branch.map(|b| format!(" [{b}]")).unwrap_or_default();
+                let note = a.note.map(|n| format!("\n    {n}")).unwrap_or_default();
+                println!("{}  {}  {}{branch}  {}{role}{mail}{note}", a.id, a.status.label(), a.name, a.cwd.display());
+            }
+            return Ok(());
+        }
+        Cmd::WorkerRead { agent, lines } => {
+            let v = connect()?.call(Op::Read { agent, lines })?;
+            let status: Status = serde_json::from_value(v["status"].clone())?;
+            println!("상태: {}", status.label());
+            for (k, label) in [("note", "참고"), ("last_message", "마지막 답"), ("screen", "화면")] {
+                if let Some(t) = v[k].as_str().filter(|t| !t.is_empty()) {
+                    println!("--- {label}\n{t}");
+                }
+            }
+            return Ok(());
+        }
+        Cmd::Mem => return mem(),
+        Cmd::Run { command } => return run_limited(&command),
+        Cmd::Config { key, value } => {
+            let set = match (key, value) {
+                (Some(k), Some(v)) if k == "mcp" => Some((k, mcp_path(v, &cwd))),
+                (Some(k), Some(v)) => Some((k, v)),
+                (Some(_), None) => bail!("값도 적어야 함. 전체 설정은 minnow config"),
+                (None, _) => None,
+            };
+            let c: Config = connect()?.get(Op::Config { set })?;
+            println!("sleep-minutes  {}  (0이면 재우지 않음)\nmax-running    {}  (0이면 제한 없음)", c.sleep_minutes, c.max_running);
+            println!("max-builds     {}  (minnow run으로 동시에 돌릴 수)\nimage-mb       {}  (에이전트마다, 0이면 끔)", c.max_builds, c.image_mb);
+            println!("mcp            {}\nplugins        {}", c.mcp, c.plugins);
+            println!("shell          {}", if c.shell.is_empty() { "(OS 기본값)" } else { &c.shell });
+            let on = |b| if b { "on" } else { "off" };
+            println!("check-merged   {}  (PR 자동 확인. 모두 off면 gh를 스스로 부르지 않음)", on(c.check_merged));
+            println!("check-ci       {}\ncheck-review   {}\ncheck-conflict {}", on(c.check_ci), on(c.check_review), on(c.check_conflict));
+            return Ok(());
+        }
+        Cmd::Inbox => {
+            let mail: Vec<Message> = connect()?.get(Op::Inbox { mark_read: true })?;
+            if mail.is_empty() {
+                println!("메시지 없음");
+            }
+            for m in mail {
+                let hint = if m.kind == Kind::Question && !m.answered {
+                    format!("  (답: minnow reply {} \"...\")", m.id)
+                } else {
+                    String::new()
+                };
+                println!("#{} {}{hint}\n{}\n", m.id, m.from, m.body);
+            }
+            return Ok(());
+        }
+        Cmd::Worktree { cmd: WorktreeCmd::Ls } => {
+            let spaces: Vec<Space> = connect()?.get(Op::Spaces)?;
+            for w in git::worktrees(&cwd)? {
+                let known = spaces.iter().find(|x| x.path == w.path);
+                let (id, title) = known.map_or(("-", ""), |x| (x.id.as_str(), x.title.as_str()));
+                println!("{id}  {title}  [{}]  {}", w.branch.as_deref().unwrap_or("분리됨"), w.path.display());
+                if let Some(m) = known.and_then(|x| x.memo.as_ref()) {
+                    println!("    {m}");
+                }
+            }
+            return Ok(());
+        }
+        Cmd::Project { list: true, .. } => {
+            let all: std::collections::BTreeMap<String, Project> = connect()?.get(Op::Projects)?;
+            all.iter().for_each(|(root, p)| show_project(root, p));
+            return Ok(());
+        }
+        Cmd::Project { dir, worktrees, setup, install, copy, .. } => {
+            let dir = std::path::absolute(dir.unwrap_or(cwd.clone()))?;
+            let install = match install.as_deref() {
+                None => None,
+                Some("on") => Some(true),
+                Some("off") => Some(false),
+                _ => bail!("--install은 on 또는 off"),
+            };
+            let copy = copy.map(|c| c.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect());
+            let mut client = connect()?;
+            if worktrees.is_none() {
+                ask_location(&mut client, &dir)?;
+            }
+            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, install, copy };
+            let v = client.call(Op::Project { cwd: dir, set: Some(set) })?;
+            show_project(v["root"].as_str().unwrap_or("?"), &serde_json::from_value(v["project"].clone())?);
+            return Ok(());
+        }
+        Cmd::Pr { worktree, send_ci } => {
+            let space = worktree.unwrap_or_else(|| cwd.display().to_string());
+            let mut client = connect()?;
+            let x: Space = client.get(Op::CheckPr { space, wait: true })?;
+            println!("{}  {}", x.title, pr_line(&x));
+            if let Some(p) = &x.pr {
+                println!("{}\n{}", p.title, p.url);
+                p.failed.iter().for_each(|(name, url)| println!("  실패: {name}  {url}"));
+            }
+            if let Some(agent) = send_ci {
+                client.call(Op::SendCi { space: x.id, agent })?;
+                println!("에이전트에게 알렸음");
+            }
+            return Ok(());
+        }
+        Cmd::Shutdown { force } => {
+            let Ok(s) = platform::connect(&platform::home()?) else {
+                println!("실행 중인 데몬 없음");
+                return Ok(());
+            };
+            Client::new(s).call(Op::Shutdown { force })?;
+            // 꺼지는 중인 데몬에 다음 명령이 들어가 사라지지 않게 완전히 꺼질 때까지 기다린다.
+            for _ in 0..100 {
+                if platform::connect(&platform::home()?).is_err() {
+                    break;
+                }
+                sleep(Duration::from_millis(50));
+            }
+            println!("데몬을 껐음");
+            return Ok(());
+        }
+        Cmd::Worktree { cmd: WorktreeCmd::Memo { worktree, text } } => Op::EditSpace { space: worktree, title: None, memo: Some(text) },
+        Cmd::Worktree { cmd: WorktreeCmd::Rename { worktree, title } } => {
+            Op::EditSpace { space: worktree, title: Some(title), memo: None }
+        }
+        Cmd::Worktree { cmd: WorktreeCmd::Rm { target, force } } => Op::RemoveWorktree { cwd, target, force },
+        Cmd::WorkerStop { agent } => Op::Stop { agent },
+        Cmd::Sleep { agent } => Op::Sleep { agent },
+        Cmd::Resume { agent } => Op::Resume { agent },
+        Cmd::Rm { agent } => Op::Forget { agent },
+        Cmd::Send { to, body } => Op::Send { to, body: text(body)? },
+        Cmd::Ask { question } => Op::Ask { question: text(question)? },
+        Cmd::Reply { id, body } => Op::Reply { id, body: text(body)? },
+        Cmd::WorkerDone { summary, failed } => Op::Done { summary: text(summary)?, failed },
+    };
+    let asked = matches!(op, Op::Ask { .. });
+    connect()?.call(op)?;
+    println!("{}", if asked { "질문을 보냈음. 이제 턴을 끝내면 답이 메시지로 옵니다." } else { "완료" });
+    Ok(())
+}
+
+/// 옆에 있는 GUI를 띄우고 바로 끝난다.
+fn open_app() -> Result<()> {
+    let app = env::current_exe()?.with_file_name(format!("minnow-app{}", env::consts::EXE_SUFFIX));
+    if !app.is_file() {
+        bail!("{}가 없음. `cargo build --release --workspace`로 만드세요", app.display());
+    }
+    let null = std::process::Stdio::null;
+    std::process::Command::new(app).stdin(null()).stdout(null()).stderr(null()).spawn()?;
+    Ok(())
+}
+
+fn main() {
+    let result = match Cli::parse().cmd {
+        Some(cmd) => run(cmd),
+        None => open_app(),
+    };
+    if let Err(e) = result {
+        eprintln!("오류: {e:#}");
+        std::process::exit(1);
+    }
+}

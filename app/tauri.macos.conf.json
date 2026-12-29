@@ -1,0 +1,16 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "minnow",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 720,
+        "minHeight": 420,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "backgroundColor": "#2a2a2a"
+      }
+    ]
+  }
+}

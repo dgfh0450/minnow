@@ -1,0 +1,111 @@
+# minnow
+
+Claude Code 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 전환하는 가벼운 데스크톱 앱. 화면 배치는 Orca를 따른다.
+
+## 시작
+
+```
+cargo build --release --workspace   # target/release/minnow, minnow-app
+minnow                              # 창을 연다. 데몬은 필요할 때 자동으로 뜬다
+```
+
+Node와 Zig는 필요 없다. 빌드할 때 libghostty-vt 공식 사전 빌드를 내려받는다. Windows는 WebView2가 있어야 한다 (Windows 11에는 들어 있다).
+옮길 때는 `minnow`와 `minnow-app`을 같은 폴더에 둔다. Windows는 `conpty.dll`, `OpenConsole.exe`도 함께 옮긴다.
+뒤의 두 파일이 없으면 이미지만 보이지 않는다.
+
+실행 파일을 다시 빌드하기 전에는 `minnow shutdown`으로 데몬을 끈다 (Windows는 실행 중인 파일을 덮어쓸 수 없다).
+
+## 화면
+
+왼쪽은 프로젝트별 worktree, 가운데는 탭(Claude, 터미널, 연 파일)과 그 worktree의 보조 터미널, 오른쪽은 파일과 변경 목록이다.
+경계를 끌어 폭과 높이를 바꾼다. worktree와 탭은 오른쪽 클릭에 나머지 기능이 있다. 창을 닫아도 에이전트는 계속 실행된다.
+
+단축키는 Windows에서 `Ctrl+Shift`, Mac에서 `Cmd`와 함께 누른다. 왼쪽 아래 `?`에 전체 목록이 있다.
+
+| 키 | 하는 일 | 키 | 하는 일 |
+|---|---|---|---|
+| N | 새 작업 | B / L | 왼쪽 목록 / 오른쪽 패널 |
+| T / E | Claude 탭 / 터미널 탭 | D | diff. 줄을 눌러 메모를 달아 보낸다 |
+| W | 탭 닫기 | O / I | 대시보드 / 받은 메시지 |
+| J / U | 보조 터미널 열기·접기 / 이동 | ↑ ↓ / 1-9 | worktree 전환 |
+
+`Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
+
+파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. 5MB가 넘거나 글이 아닌 파일은 열지 않고, UTF-8이 아닌 파일은 읽기만 한다.
+연 파일이 디스크에서 바뀌면 새 내용으로 바꾸고, 저장하지 않은 내용이 있으면 바꾸지 않고 알린다.
+
+## 명령
+
+| 명령 | 하는 일 |
+|---|---|
+| `minnow new ["지시"]` | 현재 폴더에서 에이전트 시작 |
+| `minnow new -w ["지시"]` | 새 worktree에서 시작. 이름과 브랜치는 지시를 보고 정한다 |
+| `minnow new --branch b` / `--issue 12` | 브랜치를 직접 정해서 / GitHub 이슈로 새 worktree |
+| `minnow ls` / `worker-read <id>` | 목록 / 상태와 화면 |
+| `minnow send <id> "..."` | 메시지. 대기 중이 되면 전달 |
+| `minnow worker-start [-w] "작업"` | 작업을 맡기고 완료 보고를 받음 |
+| `minnow ask` / `reply <번호>` / `worker-done` | worker의 질문 / 답 / 보고 |
+| `minnow inbox` | 나에게 온 질문, 보고, 알림 |
+| `minnow resume` / `worker-stop` / `rm` / `sleep` | 이어 열기 / 중지 / 목록에서 삭제 / 재우기 |
+| `minnow worktree ls` / `memo` / `rename` / `rm` | worktree 목록 / 메모 / 표시 이름 / 삭제 |
+| `minnow project [--worktrees 폴더] [--setup 명령] [--copy .env] [--install on\|off]` | 저장소별 설정 |
+| `minnow pr [worktree] [--send-ci <id>]` | PR 확인 / 실패한 CI를 에이전트에 전달 |
+| `minnow run -- <빌드 명령>` | 동시에 도는 수를 제한해서 실행 |
+| `minnow config [키 값]` / `mem` / `shutdown [--force]` | 설정 / 메모리 / 데몬 종료 |
+
+에이전트에게 "worker로 나눠서 해 줘"라고 하면 스스로 `minnow guide`를 읽고 위 명령을 쓴다.
+
+## worktree
+
+- 위치는 저장소마다 처음 만들 때 묻는다. 기본값은 저장소 옆 `<저장소>-worktrees`이고, 저장소 안쪽은 막는다.
+- 만들 때: 파일 복사(`--copy`) → 잠금 파일에 맞는 설치 명령 → setup 순서로 실행한다. 설치가 실패하면 알리고 계속하며, setup이 실패하면 멈춘다.
+- 지울 때 폴더 전체를 지우고 브랜치는 남긴다. 미커밋 변경, 추적되지 않는 파일, 병합 안 된 커밋, 복사한 뒤 고친 파일,
+  일하는 중인 에이전트가 있으면 멈추고 확인받는다. 링크는 링크만 지운다.
+- 그 밖에 `.gitignore`에 걸린 파일은 경고 없이 함께 지워진다.
+
+## 설정
+
+| 키 | 기본값 | 뜻 |
+|---|---|---|
+| `max-builds` | 2 | `minnow run`과 자동 설치가 동시에 도는 수. 0이면 제한 없음 |
+| `image-mb` | 10 | 에이전트마다 보관할 이미지. 0이면 끔 |
+| `mcp` | all | `none` 또는 MCP 설정 파일 경로. `new --mcp`로 에이전트마다 지정 |
+| `plugins` | all | `none` 또는 쉼표로 나눈 이름. `new --plugins`로 에이전트마다 지정 |
+| `shell` | OS 기본값 | 터미널 탭의 셸. Windows PowerShell은 하나에 약 80MB, `cmd`는 약 8MB |
+| `max-running` | 0 | 동시에 띄울 에이전트 수. 0이면 제한 없음 |
+| `sleep-minutes` | 0 | 이만큼 쉬면 프로세스를 끝내고, 메시지가 오면 이어서 연다. 0이면 재우지 않음 |
+| `check-merged` `check-ci` `check-review` `check-conflict` | off | PR 자동 확인(5분). 모두 off면 `gh`를 스스로 부르지 않는다 |
+
+빌드 제한은 에이전트에게 `minnow run`을 쓰라고 알려 주는 방식이라, 에이전트가 직접 돌린 빌드는 세지 않는다.
+
+## 구조
+
+- `daemon.rs` PTY, 탭, 메시지함, 대기열
+- `status.rs` 상태 감지, `term.rs` 터미널 해석(libghostty-vt를 쓰는 유일한 곳)
+- `proto.rs` 통신 형식, `panel.rs` 파일 트리, 변경 목록, 파일 열기와 저장
+- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/app.js` 나머지 화면
+- `git.rs` worktree와 diff, `workspace.rs` 이름 짓기·준비·삭제 확인, `github.rs` PR과 이슈
+- `platform.rs` OS별 코드, `vendor/conpty` Microsoft의 새 ConPTY (MIT)
+- `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)
+
+상태와 설정은 `~/.minnow`에 있다 (`MINNOW_HOME`으로 변경). Claude의 전역 설정은 고치지 않는다.
+
+## 1단계 검증 결과 (2026-12-29, Windows 11, Claude Code 2.1.358)
+
+- hook으로 세션 ID, 작업 중, 대기 중, 승인 필요를 감지한다.
+- **Esc로 중단하거나 승인을 거절하면 hook이 오지 않는다.** 터미널 제목(`✳` 대기, `◐`/`◑` 작업)과
+  화면 아래의 "esc to cancel"로 보완한다. Claude Code가 이 표시를 바꾸면 `status.rs`를 고쳐야 한다.
+- 여러 줄 한글과 이모지가 그대로 전달된다. 단, 붙여넣기만 하면 Claude Code가 `<pasted_content>`로 감싸므로
+  머리말 한 줄을 타이핑한 뒤 본문을 붙여넣는다.
+- `ORCA_*`를 넘기지 않으면 전역 Orca hook은 실행되지만 아무 일도 하지 않는다.
+- ConPTY는 `ESC[6n`에 답하지 않으면 멈춘다. 데몬이 답한다.
+- 신뢰 확인은 git 저장소 단위로 묻는다. worktree에서는 원래 저장소를 신뢰할지 묻는다.
+  minnow는 수락하지 않고 "확인 필요"로 표시한다.
+- `Stop` hook의 `background_tasks`와 `session_crons`로 재워도 되는지 판단한다.
+- libghostty-vt는 Windows MSVC에서 Zig 없이 빌드된다. Mac용은 타입 검사만 했다.
+- Windows에 든 ConPTY는 Kitty 이미지 데이터를 버린다. 새 ConPTY를 함께 두면 통과한다.
+- `PermissionRequest`에 답하는 다른 전역 hook이 있으면 minnow의 승인 창에서도 그 hook이 먼저 허용할 수 있다.
+- 메모리(Windows, RSS): 에이전트 하나 약 310MB, 데몬 약 15MB.
+- 창(Windows, WebView2 포함 7개 프로세스): RSS 합계 약 390MB, 전용 메모리 약 83MB. 같은 때 잰 Orca는 1,487MB와 569MB.
+- 편집기(Monaco)는 파일을 처음 열 때 불러온다. 그때 전용 메모리가 약 45MB 늘고, 파일을 닫아도 창을 닫을 때까지 돌아오지 않는다.
+- GUI는 Mac에서 아직 빌드해 보지 않았다.

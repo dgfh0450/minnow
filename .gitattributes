@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# 받은 그대로 둔다.
+vendor/** -text
+app/ui/vendor/** -text

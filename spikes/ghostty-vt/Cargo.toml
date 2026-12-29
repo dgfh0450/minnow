@@ -1,0 +1,13 @@
+[package]
+name = "ghostty-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+ghostty-vt = { version = "0.9", features = ["png"] }
+portable-pty = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
