@@ -111,7 +111,7 @@ CLI ──┘                                        └── git worktree, 메
 - 위쪽 탭의 너비와 우클릭 메뉴, worktree 우클릭 메뉴는 Orca를 따른다. 탭의 색과 고정은 창에만 저장한다 (0.8.0)
 - 고정은 두 가지다. "모든 곳에 고정"(파일, 터미널, Claude)은 위쪽 탭 줄 맨 왼쪽에 색 칸과 지구본으로, "이 worktree에만 고정"은 회색 핀으로 구분한다 (0.8.0)
 - 배포: 서명하지 않는다. Windows는 설치 파일(NSIS, 사용자 폴더)과 zip, Mac은 dmg. 덮어 설치할 때 실행 중인 에이전트를 끝내지 않는다 (0.8.2)
-- 자동 업데이트: 창을 켤 때와 하루에 한 번 GitHub 릴리즈의 `update.json`을 확인하고(설정에서 끔), 누를 때만 받아 설치한다. 서버와 `gh`는 쓰지 않는다. `app/update.pub`의 키로 서명을 확인한다. 릴리즈할 때 `scripts/sign-update.py`로 `dist/update.json`을 만들어 함께 올린다. 서명 키(`~/.minnow-release/update.key`)는 커밋하지 않는다. Mac 자동 설치는 아직 없어 내려받는 페이지를 연다 (0.12.0)
+- 자동 업데이트: 창을 켤 때와 하루에 한 번 GitHub 릴리즈의 `update.json`을 확인하고(설정에서 끔), 누를 때만 받아 설치한다. 서버와 `gh`는 쓰지 않는다. `app/update.pub`의 키로 서명을 확인한다. 릴리즈할 때 `scripts/sign-update.py`로 `dist/update.json`을 만들어 함께 올린다. 서명 키(`~/.minnow-release/update.key`)는 커밋하지 않는다. Mac은 DMG를 받아 .app을 교체한다. zip으로 쓰는 경우에는 내려받는 페이지를 연다 (0.13.0)
 - 다국어: 한국어와 영어. 처음은 PC 언어를 따르고(한국어가 아니면 영어) 설치 창과 설정에서 바꾼다. 번역은 코드가 아니라 `locales/*.json`에 모은다. 화면·데몬·CLI의 문구를 더하거나 고치면 영어도 넣고 `scripts/check-locales.py`를 돌린다 (0.9.0)
 - 문서는 항상 두 벌로 쓴다. 한국어는 `이름.md`, 영어는 `이름.en.md`이고 함께 고친다. 이 작업 지시서만 한국어 한 벌이다 (0.9.0)
 - 루트 README만 영어가 기본이다: 영어는 `README.md`, 한국어는 `README.ko.md` (0.10.2)

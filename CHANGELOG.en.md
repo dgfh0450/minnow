@@ -2,6 +2,11 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.13.0 (2026-12-30)
+
+- Mac now downloads and installs updates in place, then reopens the window. The DMG is downloaded and the .app is replaced. Agents keep running meanwhile.
+- The default worktree location changed from a sibling folder (`<repo>-worktrees`) to `.worktrees` inside the repository, matching Claude Code's behavior.
+
 ## 0.12.0 (2026-12-30)
 
 - When a new version is out, minnow tells you at the bottom of the window. Select it to see what changed. On Windows it can download and install the update and reopen the window. Agents keep running meanwhile.

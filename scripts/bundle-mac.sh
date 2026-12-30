@@ -39,3 +39,17 @@ dmg="dist/minnow-$version-mac-$(uname -m).dmg"
 hdiutil create -volname minnow -srcfolder "$stage" -ov -format UDZO "$dmg"
 rm -rf "$stage"
 echo "$dmg"
+# 더블클릭으로 /Applications에 설치되고 CLI를 /usr/local/bin에 등록하는 pkg.
+scripts_dir=$(mktemp -d)
+cat > "$scripts_dir/postinstall" <<'POSTINSTALL'
+#!/bin/sh
+mkdir -p /usr/local/bin
+ln -sf /Applications/minnow.app/Contents/MacOS/minnow /usr/local/bin/minnow
+POSTINSTALL
+chmod +x "$scripts_dir/postinstall"
+pkg="dist/minnow-$version-mac-$(uname -m).pkg"
+pkgbuild --component "$app" --install-location /Applications \
+  --identifier dev.minnow.app --version "$version" \
+  --scripts "$scripts_dir" "$pkg"
+rm -rf "$scripts_dir"
+echo "$pkg"

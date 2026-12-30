@@ -664,9 +664,7 @@ fn ensure_space(d: &D, cwd: &Path, cli: bool) -> Result<String> {
 }
 
 fn default_worktrees(root: &Path) -> PathBuf {
-    let mut p = root.as_os_str().to_owned();
-    p.push("-worktrees");
-    p.into()
+    root.join(".worktrees")
 }
 
 fn default_project(root: &Path) -> Project {

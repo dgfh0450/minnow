@@ -27,11 +27,16 @@ def sign(data,note):
 version=os.environ.get("MINNOW_VERSION") or re.search(r'^version = "(.+)"',open(os.path.join(root,"Cargo.toml"),encoding="utf-8").read(),re.M)[1]
 def notes(f):
     m=re.search(rf"^## [^\n]*{re.escape(version)}[^\n]*\n(.*?)(?=^## |\Z)",open(os.path.join(root,f),encoding="utf-8").read(),re.S|re.M); return m[1].strip() if m else ""
+import platform as _platform
+_arch="arm64" if _platform.machine()=="arm64" else "x64"
+_entries=[("windows-x64",os.environ.get("MINNOW_SETUP") or f"minnow-{version}-setup.exe"),
+          ("macos",os.environ.get("MINNOW_DMG") or f"minnow-{version}-mac-{_arch}.dmg")]
 files={}
-for os_,name in (("windows-x64",f"minnow-{version}-setup.exe"),):
-    p=os.path.join(out,os.environ.get("MINNOW_SETUP") or name)
-    if not os.path.isfile(p): sys.exit(f"설치 파일이 없음: {p}")
+for os_,name in _entries:
+    p=os.path.join(out,name)
+    if not os.path.isfile(p): print(f"건너뜀 (파일 없음): {p}"); continue
     d=open(p,"rb").read(); files[os_]={"name":os.path.basename(p),"size":len(d),"sig":sign(d,os.path.basename(p))}
+if not files: sys.exit("서명할 설치 파일이 없음")
 payload=json.dumps({"version":version,"notes":{"ko":notes("CHANGELOG.md"),"en":notes("CHANGELOG.en.md")},"files":files},ensure_ascii=False)
 open(os.path.join(out,"update.json"),"w",encoding="utf-8",newline="\n").write(json.dumps({"payload":payload,"sig":sign(payload.encode(),f"minnow {version}")},ensure_ascii=False))
 print("update.json",version,", ".join(files))

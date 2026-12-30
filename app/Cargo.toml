@@ -1,6 +1,6 @@
 [package]
 name = "minnow-app"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 publish = false
 description = "minnow 데스크톱 화면"

@@ -98,10 +98,22 @@ fn latest() -> Result<Release> {
     read(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// 설치 파일로 깔린 폴더. zip이나 직접 빌드한 것은 건드리지 않는다.
+/// 설치 파일로 깔린 경로. zip이나 직접 빌드한 것은 건드리지 않는다.
+/// Windows: 설치 폴더(uninstall.exe 옆). Mac: /Applications/minnow.app 번들.
 fn installed() -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    (cfg!(windows) && dir.join("uninstall.exe").is_file()).then_some(dir)
+    #[cfg(windows)]
+    {
+        let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        return dir.join("uninstall.exe").is_file().then_some(dir);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        let app = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"))?;
+        return app.starts_with("/Applications").then(|| app.to_path_buf());
+    }
+    #[allow(unreachable_code)]
+    None
 }
 
 fn newer(r: &Release) -> bool {
@@ -130,7 +142,7 @@ pub fn install(stop: &AtomicBool, progress: impl Fn(u64)) -> Result<Option<PathB
     fs::create_dir(&temp)?;
     let done = fetch(&r.version, file, &temp.join(&file.name), stop, progress).and_then(|got| if got { run(&temp.join(&file.name), &file.sig, &dir).map(|()| true) } else { Ok(false) });
     let _ = fs::remove_dir_all(&temp);
-    Ok(done?.then(|| dir.join("minnow-app.exe")))
+    Ok(done?.then(|| next_exe(&dir)))
 }
 
 fn fetch(version: &str, file: &Download, to: &Path, stop: &AtomicBool, progress: impl Fn(u64)) -> Result<bool> {
@@ -154,6 +166,16 @@ fn fetch(version: &str, file: &Download, to: &Path, stop: &AtomicBool, progress:
     Ok(true)
 }
 
+/// 설치 후 실행할 새 minnow-app 경로.
+fn next_exe(installed: &Path) -> PathBuf {
+    #[cfg(windows)]
+    return installed.join("minnow-app.exe");
+    #[cfg(target_os = "macos")]
+    return installed.join("Contents/MacOS/minnow-app");
+    #[allow(unreachable_code)]
+    installed.join("minnow-app")
+}
+
 /// 확인한 파일을 연 채로 실행해, 그사이 다른 것으로 바뀌지 않게 한다.
 #[cfg(windows)]
 fn run(setup: &Path, sig: &str, dir: &Path) -> Result<()> {
@@ -173,7 +195,38 @@ fn run(setup: &Path, sig: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+/// DMG를 마운트해 .app을 ditto로 교체한다.
+#[cfg(target_os = "macos")]
+fn run(dmg: &Path, sig: &str, app_bundle: &Path) -> Result<()> {
+    let data = fs::read(dmg)?;
+    verify(&data, sig)?;
+    drop(data);
+    let mount = std::env::temp_dir().join(format!("minnow-mount-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&mount);
+    fs::create_dir_all(&mount)?;
+    let attach = Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-mountpoint"])
+        .arg(&mount).arg(dmg)
+        .output().context(t!("업데이트를 설치하지 못함"))?;
+    ensure!(attach.status.success(), "{}: {}", t!("업데이트를 설치하지 못함"), String::from_utf8_lossy(&attach.stderr).trim());
+    let result = fs::read_dir(&mount)
+        .context(t!("업데이트를 설치하지 못함"))
+        .and_then(|mut d| {
+            d.find(|e| e.as_ref().ok().is_some_and(|e| e.path().extension().is_some_and(|x| x == "app")))
+                .context(t!("업데이트를 설치하지 못함"))
+                .and_then(|e| e.context(t!("업데이트를 설치하지 못함")))
+        })
+        .and_then(|src| {
+            let s = Command::new("ditto").arg(src.path()).arg(app_bundle).status().context(t!("업데이트를 설치하지 못함"))?;
+            ensure!(s.success(), "{}", t!("업데이트를 설치하지 못함"));
+            Ok(())
+        });
+    let _ = Command::new("hdiutil").args(["detach"]).arg(&mount).status();
+    let _ = fs::remove_dir_all(&mount);
+    result
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn run(_: &Path, _: &str, _: &Path) -> Result<()> {
     bail!("{}", t!("이 OS용 설치 파일이 없음"))
 }
