@@ -3,14 +3,23 @@ on:
   push:
     tags:
       - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g. v0.13.0)'
+        required: true
 permissions:
   contents: write
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 jobs:
   build-mac:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -37,6 +46,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -66,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
       - uses: actions/download-artifact@v4
         with:
           name: mac
@@ -86,7 +99,7 @@ jobs:
         run: |
           python3 - <<'EOF'
           import re, os
-          version = os.environ['GITHUB_REF_NAME'].lstrip('v')
+          version = os.environ['RELEASE_TAG'].lstrip('v')
           out = []
           for fname, lang in [('CHANGELOG.md', '한국어'), ('CHANGELOG.en.md', 'English')]:
               text = open(fname, encoding='utf-8').read()
@@ -95,15 +108,24 @@ jobs:
                   out.append(f'### {lang}\n\n{m[1].strip()}')
           open('dist/notes.md', 'w', encoding='utf-8').write('\n\n'.join(out))
           EOF
-      - name: Create GitHub Release
+      - name: Publish release
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            dist/minnow-*-mac-*.dmg \
-            dist/minnow-*-mac-*.pkg \
-            dist/minnow-*-setup.exe \
-            dist/minnow-*-windows-x64.zip \
-            dist/update.json \
-            --title "minnow ${GITHUB_REF_NAME#v}" \
-            --notes-file dist/notes.md
+          files=(
+            dist/minnow-*-mac-*.dmg
+            dist/minnow-*-mac-*.pkg
+            dist/minnow-*-setup.exe
+            dist/minnow-*-windows-x64.zip
+            dist/update.json
+          )
+          if gh release view "$RELEASE_TAG" &>/dev/null; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "minnow ${RELEASE_TAG#v}" \
+              --notes-file dist/notes.md
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --title "minnow ${RELEASE_TAG#v}" \
+              --notes-file dist/notes.md
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
