@@ -2,7 +2,15 @@
 
 Claude Code 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 전환하는 가벼운 데스크톱 앱. 화면 배치는 Orca를 따른다.
 
-## 시작
+## 설치
+
+**Windows** (64비트 10 이상): `minnow-<버전>-setup.exe`를 실행한다. 관리자 권한 없이 `%LOCALAPPDATA%\Programs\minnow`에 깔리고 시작 메뉴에 등록된다. 새 버전은 그대로 덮어 설치하면 되고, 실행 중인 Claude는 끝나지 않는다. 설치한 뒤 창을 다시 열고 "다시 켜기"를 누르면 데몬도 새 버전이 된다. 제거는 Windows 설정의 앱 목록에서 하며, 설정과 기록(`~/.minnow`)은 남는다. 설치하지 않고 쓰려면 zip을 푼다.
+
+**Mac**: `scripts/bundle-mac.sh`가 만든 dmg를 열어 `minnow.app`을 응용 프로그램 폴더로 옮긴다.
+
+서명하지 않은 앱이라 처음 켤 때 경고가 나온다. Windows는 "추가 정보 → 실행", Mac은 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누른다. Git과 Claude Code가 설치되어 있어야 하고, GitHub 기능에는 `gh`가 필요하다.
+
+## 빌드해서 시작
 
 ```
 cargo build --release --workspace   # target/release/minnow, minnow-app
@@ -11,7 +19,9 @@ minnow                              # 창을 연다. 데몬은 필요할 때 자
 
 Node와 Zig는 필요 없다. 빌드할 때 libghostty-vt 공식 사전 빌드를 내려받는다. Windows는 WebView2가 있어야 한다 (Windows 11에는 들어 있다).
 옮길 때는 `minnow`와 `minnow-app`을 같은 폴더에 둔다. Windows는 `conpty.dll`, `OpenConsole.exe`도 함께 옮긴다.
-뒤의 두 파일이 없으면 이미지만 보이지 않는다.
+뒤의 두 파일이 없으면 터미널 안의 이미지만 보이지 않는다.
+
+배포 파일은 Windows에서 `python scripts/package-windows.py`(NSIS 필요), Mac에서 `scripts/bundle-mac.sh`로 만든다. `dist`에 생긴다.
 
 Mac은 `scripts/bundle-mac.sh`로 `target/release/minnow.app`을 만들어 연다. macOS 알림은 이렇게 묶고 서명한 앱에서만 나온다 (개발자 인증서가 없어도 된다).
 

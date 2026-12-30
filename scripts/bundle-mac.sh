@@ -30,3 +30,12 @@ EOF
 codesign --force --sign "${SIGN:--}" "$app/Contents/MacOS/minnow"
 codesign --force --sign "${SIGN:--}" "$app"
 echo "$app"
+# 나눠 줄 dmg. 열어서 응용 프로그램 폴더로 끌어다 놓는다.
+stage=$(mktemp -d)
+cp -R "$app" "$stage/"
+ln -s /Applications "$stage/Applications"
+mkdir -p dist
+dmg="dist/minnow-$version-mac-$(uname -m).dmg"
+hdiutil create -volname minnow -srcfolder "$stage" -ov -format UDZO "$dmg"
+rm -rf "$stage"
+echo "$dmg"

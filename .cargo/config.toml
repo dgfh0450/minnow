@@ -3,8 +3,11 @@
 [env]
 GHOSTTY_VT_PREBUILT_MSVC = "1"
 
+# Visual C++ 재배포 패키지가 없는 PC에서도 켜지게 런타임을 실행 파일에 넣는다.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.aarch64-pc-windows-msvc]
 linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]

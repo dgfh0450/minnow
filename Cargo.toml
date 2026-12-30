@@ -1,6 +1,6 @@
 [package]
 name = "minnow"
-version = "0.8.0"
+version = "0.8.2"
 edition = "2024"
 publish = false
 description = "Claude Code 여러 개를 데몬에서 돌리는 가벼운 작업 환경"
