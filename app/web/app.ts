@@ -641,7 +641,8 @@ function drawStatus() {
   const a = currentTab(), claude = st.agents.filter(a => a.tab === 'claude');
   const counts = (['needs_approval', 'failed', 'working', 'idle'] as const).map(s => [s, claude.filter(a => a.status === s).length] as const).filter(c => c[1]);
   const about = a && [a.id, LABEL[a.status], a.model, a.permission_mode, space()?.path].filter(Boolean).join(' · ');
-  part($('status'), [counts, about, a?.note, st.old, st.swapWhenIdle, st.awake, memoryOn() && U.data?.total], () => [
+  part($('status'), [counts, about, a?.note, st.old, st.swapWhenIdle, st.awake, memoryOn() && U.data?.total, Up.found?.version], () => [
+    Up.found && h('button.old', { title: tr('바뀐 내용을 보고 업데이트합니다'), onclick: updateDialog }, tr`minnow ${Up.found.version} 업데이트`),
     st.old && h('button.old', { title: tr('새 기능을 모두 쓰려면 데몬을 다시 켜야 합니다'), onclick: restartDaemon }, st.swapWhenIdle ? tr('일이 끝나면 데몬을 새 버전으로 바꿉니다') : tr('데몬이 이전 버전입니다 · 바꾸기')),
     h('span.fill', {}, about || '', a?.note && live(a) ? `  ${a.note}` : ''),
     ...counts.map(([s, n]) => h('span.item', {}, h(`span.dot.${s}`), `${LABEL[s]} ${n}`)),
@@ -1274,4 +1275,5 @@ if (st.view === 'sessions' && st.panelOpen) loadSessions();
 refresh();
 connect();
 main.focus();
+startUpdates();
 if (sessionStorage.settings) { delete sessionStorage.settings; openSettings(); }

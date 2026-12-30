@@ -2,6 +2,14 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.12.0 (2026-12-30)
+
+- When a new version is out, minnow tells you at the bottom of the window. Select it to see what changed. On Windows it can download and install the update and reopen the window. Agents keep running meanwhile.
+- It checks GitHub when the window opens and once a day. You can turn this off or check right away in Settings under General.
+- A downloaded file is installed only if its minnow signature is valid.
+- On a Mac, or if you use the zip, it opens the download page instead.
+- Version 0.11.0 and earlier can't update themselves, so install this version yourself.
+
 ## 0.11.0 (2026-12-30)
 
 - The window code moved from JavaScript to TypeScript with the strictest checks on.

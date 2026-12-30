@@ -556,6 +556,19 @@ ask: boolean,
  */
 done: boolean, sound: boolean, };
 
+/**
+ * 지금보다 새 버전.
+ */
+type Update = { version: string, 
+/**
+ * 언어마다 바뀐 내용
+ */
+notes: { [key in string]: string }, 
+/**
+ * 여기서 바로 설치할 수 있는지. 아니면 내려받는 페이지를 연다.
+ */
+installable: boolean, page: string, };
+
 /** 창이 부를 수 있는 명령: 인자와 결과. */
 interface Commands {
   call: [{ op: Op }, unknown];
@@ -603,5 +616,8 @@ interface Commands {
   cleanup_sizes: [{ dirs: Array<[string, string]>; out: Channel<[string, number]> }, null];
   stop_cleanup: [{  }, null];
   stop_clone: [{  }, null];
+  update_check: [{  }, Update | null];
+  update_install: [{ out: Channel<number> }, boolean];
+  update_stop: [{  }, null];
   set_lang: [{ lang: string }, string];
 }

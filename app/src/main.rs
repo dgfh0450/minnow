@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod api;
 mod notify;
+mod update;
 
 use std::{
     collections::HashSet,
@@ -38,6 +39,8 @@ struct App {
     clone: Mutex<Arc<AtomicBool>>,
     /// 용량을 재는 일을 멈추는 스위치.
     sizing: Mutex<Arc<AtomicBool>>,
+    /// 업데이트를 받는 일을 멈추는 스위치.
+    updating: Mutex<Arc<AtomicBool>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -385,6 +388,28 @@ fn stop_clone(app: State<App>) {
     lock(&app.clone).store(true, Ordering::Relaxed);
 }
 
+#[tauri::command]
+async fn update_check() -> Answer<Option<update::Update>> {
+    background(update::check).await
+}
+
+/// 설치가 끝나면 새 창을 열고 이 창을 닫는다. 사용자가 멈췄으면 false.
+#[tauri::command]
+async fn update_install(handle: AppHandle, out: Channel<u32>) -> Answer<bool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    std::mem::replace(&mut *lock(&handle.state::<App>().updating), stop.clone()).store(true, Ordering::Relaxed);
+    let next = background(move || update::install(&stop, |n| drop(out.send(n.min(100) as u32)))).await?;
+    let Some(exe) = next else { return Ok(false) };
+    std::process::Command::new(&exe).spawn().map_err(|e| format!("{}: {e}", t!("업데이트했지만 창을 다시 열지 못했습니다. minnow를 직접 켜 주세요")))?;
+    handle.exit(0);
+    Ok(true)
+}
+
+#[tauri::command]
+fn update_stop(app: State<App>) {
+    lock(&app.updating).store(true, Ordering::Relaxed);
+}
+
 /// 고른 언어를 저장하고 실제로 쓸 언어를 돌려준다.
 #[tauri::command]
 fn set_lang(lang: String) -> Result<&'static str, String> {
@@ -408,7 +433,7 @@ fn main() {
             call, call_slow, focus, watch, tree, changes, read_file, read_image, read_sheet, disk_version, save_file, original, diff,
             pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
-            git_graph, git_commit, git_commit_diff, tidy_text, set_lang, notify_set, notify_test, memory, ports, stop_port
+            git_graph, git_commit, git_commit_diff, tidy_text, set_lang, notify_set, notify_test, memory, ports, stop_port, update_check, update_install, update_stop
         ])
         .setup(|app| {
             notify::init(app.handle());
@@ -419,6 +444,7 @@ fn main() {
         .run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 lock(&handle.state::<App>().clone).store(true, Ordering::Relaxed);
+                lock(&handle.state::<App>().updating).store(true, Ordering::Relaxed);
                 notify::quit();
             }
         });

@@ -3,3 +3,4 @@
 /app/gen
 /node_modules
 /app/ui/js
+*.key

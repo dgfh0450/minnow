@@ -10,6 +10,8 @@ The details behind the [README](../README.md).
 
 **Mac**: open the dmg made by `scripts/bundle-mac.sh` and move `minnow.app` to the Applications folder.
 
+When a new version is out, it's shown at the bottom of the window. Select it to see what changed and update. A copy installed with the Windows installer updates in place; otherwise the download page opens. You can turn the check off in Settings under General.
+
 The app isn't signed, so a warning appears the first time you open it. On Windows choose "More info → Run anyway". On a Mac choose "Open Anyway" under "Privacy & Security" in System Settings. Git and at least one agent (Claude Code, Codex, or the Antigravity CLI) must be installed and signed in, and the GitHub features need `gh`.
 
 ## Language
@@ -28,7 +30,7 @@ You need Node 26 LTS but not Zig. Node is only used to check the window code (`a
 If you move the programs, keep `minnow` and `minnow-app` in the same folder. On Windows, move `conpty.dll` and `OpenConsole.exe` with them.
 Without those two files, everything works except images inside the terminal.
 
-To make the distribution files, build with `python scripts/build-release.py` and run `python scripts/package-windows.py` on Windows (needs NSIS) or `scripts/bundle-mac.sh` on a Mac. They are written to `dist`.
+To make the distribution files, build with `python scripts/build-release.py` and run `python scripts/package-windows.py` on Windows (needs NSIS) or `scripts/bundle-mac.sh` on a Mac. They are written to `dist`. For the app to find a new version, also upload the `update.json` made by `python scripts/sign-update.py` to the release (needs the signing key).
 
 On a Mac, build `target/release/minnow.app` with `scripts/bundle-mac.sh` and open that. macOS notifications only appear for an app that is bundled and signed this way (no developer certificate is needed).
 

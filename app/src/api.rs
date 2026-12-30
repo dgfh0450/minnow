@@ -102,7 +102,7 @@ fn all() -> String {
         github::Pr, github::Item, github::Task, github::Detail, graph::Pick, graph::Ref, graph::Commit, graph::Graph, graph::Detail, sessions::Session,
         sessions::Listing, sessions::Hit, usage::TabUse, usage::Usage, usage::Port, cleanup::Candidate, project::Scan, sheet::Sheet, sheet::Name,
         agents::Cli, agents::Model, agents::Installed, term::Color, term::Run, term::Placed, term::Virtual, term::Frame, term::History, git::Branch,
-        git::DiffLine, tidy::Tidied, crate::notify::Settings,
+        git::DiffLine, tidy::Tidied, crate::notify::Settings, crate::update::Update,
     );
     out + &commands()
 }
