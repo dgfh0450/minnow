@@ -4,7 +4,7 @@
 
 ## 0.11.0 (2026-12-30)
 
-- The window code moved from JavaScript to TypeScript with the strictest checks on. The interface works the same as in 0.10.2.
+- The window code moved from JavaScript to TypeScript with the strictest checks on.
 - The types shared by the window and the daemon are now generated from the Rust code. Changing only one side stops the build.
 - Every push to GitHub now runs checks and tests on Windows and Mac.
 - Fixed hover tooltips in the editor, which were on although they were meant to be off.
