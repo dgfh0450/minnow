@@ -140,6 +140,8 @@ pub enum View {
     Text(File),
     /// 내용은 `image`로 따로 받는다.
     Image { size: u64, version: String },
+    /// 내용은 `sheet::read`로 시트마다 읽는다.
+    Sheet { size: u64, version: String },
     Binary { size: u64 },
     Large { size: u64, limit: u64 },
 }
@@ -163,17 +165,35 @@ pub fn view(path: &Path) -> Result<View> {
     let size = file_size(path)?;
     // SVG는 글로 열고, 미리보기에서만 그림으로 그린다.
     let image = image_type(path).is_some_and(|t| t != "image/svg+xml");
-    let limit = if image { MAX_IMAGE } else { MAX_FILE };
+    let sheet = crate::sheet::is_sheet(path);
+    let limit = if sheet { crate::sheet::MAX_BYTES } else if image { MAX_IMAGE } else { MAX_FILE };
     if size > limit {
         let mut head = Vec::new();
         std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path)?, 8192), &mut head)?;
-        return Ok(if !image && head.contains(&0) { View::Binary { size } } else { View::Large { size, limit } });
+        return Ok(if !image && !sheet && head.contains(&0) { View::Binary { size } } else { View::Large { size, limit } });
     }
     let bytes = std::fs::read(path).context("파일을 읽지 못함")?;
     if image {
         return Ok(View::Image { size, version: version(&bytes) });
     }
+    if sheet {
+        return Ok(View::Sheet { size, version: version(&bytes) });
+    }
+    if let Some(text) = old_csv(path, &bytes) {
+        return Ok(View::Text(File { text, version: version(&bytes), readonly: true }));
+    }
     Ok(if bytes.contains(&0) { View::Binary { size } } else { View::Text(file(bytes)) })
+}
+
+/// 엑셀이 저장한 CSV는 UTF-8이 아니라 CP949나 UTF-16일 때가 많다.
+fn old_csv(path: &Path, bytes: &[u8]) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if !["csv", "tsv"].contains(&ext.as_str()) || std::str::from_utf8(bytes).is_ok() {
+        return None;
+    }
+    let kind = encoding_rs::Encoding::for_bom(bytes).map_or(encoding_rs::EUC_KR, |(e, _)| e);
+    let (text, _, bad) = kind.decode(bytes);
+    (!bad && !text.contains('\0')).then(|| text.into_owned())
 }
 
 pub fn image(path: &Path) -> Result<Vec<u8>> {
@@ -330,5 +350,15 @@ mod tests {
         assert!(open(&dir.join("cp949.txt")).unwrap().readonly);
         assert_eq!(clean("a\x1b[31m\tb"), "a[31m    b");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn korean_csv() {
+        let p = Path::new("a.CSV");
+        let (cp949, ..) = encoding_rs::EUC_KR.encode("이름,값");
+        assert_eq!(old_csv(p, &cp949).as_deref(), Some("이름,값"));
+        assert_eq!(old_csv(p, b"\xff\xfe1\0,\x002\0").as_deref(), Some("1,2"));
+        assert_eq!(old_csv(p, "이름".as_bytes()), None);
+        assert_eq!(old_csv(Path::new("a.txt"), &cp949), None);
     }
 }

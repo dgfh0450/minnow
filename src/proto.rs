@@ -96,7 +96,13 @@ pub struct Space {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
     pub worktrees: PathBuf,
+    /// 새 worktree마다 돌릴 스크립트. 여러 줄일 수 있다.
     pub setup: Option<String>,
+    #[serde(default)]
+    pub setup_when: When,
+    /// 스크립트가 끝난 뒤에 Claude를 시작할지.
+    #[serde(default = "yes")]
+    pub setup_wait: bool,
     /// 잠금 파일에 맞는 설치 명령을 자동으로 실행할지.
     pub install: bool,
     /// 새 worktree로 복사할 파일 (`.env` 등).
@@ -104,6 +110,20 @@ pub struct Project {
     /// Git 저장소가 아닌 폴더.
     #[serde(default)]
     pub folder: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// 새 worktree에서 설정(자동 설치와 셋업 스크립트)을 돌릴지.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum When {
+    #[default]
+    Run,
+    Ask,
+    Skip,
 }
 
 /// 왼쪽 목록에 보일 프로젝트. 워크스페이스가 없어도 나온다.
@@ -118,6 +138,10 @@ pub struct ProjectSet {
     pub worktrees: Option<PathBuf>,
     /// 빈 문자열이면 지운다.
     pub setup: Option<String>,
+    #[serde(default)]
+    pub setup_when: Option<When>,
+    #[serde(default)]
+    pub setup_wait: Option<bool>,
     pub install: Option<bool>,
     pub copy: Option<Vec<String>>,
     /// Git 저장소가 아닌 폴더를 그대로 등록한다.
@@ -153,6 +177,9 @@ pub struct AgentInfo {
     /// 데몬이 꺼질 때 열려 있었고 아직 다시 열지 않았다.
     #[serde(default)]
     pub interrupted: bool,
+    /// 셋업 스크립트를 돌리는 탭.
+    #[serde(default)]
+    pub setup: bool,
     /// None이면 설정의 기본값. "all", "none", 또는 MCP 설정 파일 경로.
     #[serde(default)]
     pub mcp: Option<String>,
@@ -233,9 +260,9 @@ pub struct NewAgent {
     /// 이 대화를 이어서 연다.
     pub resume: Option<String>,
     pub memo: Option<String>,
-    /// 자동 설치와 준비 명령을 건너뛴다.
+    /// 자동 설치와 셋업 스크립트를 건너뛸지. None이면 프로젝트 설정을 따른다.
     #[serde(default)]
-    pub skip_setup: bool,
+    pub skip_setup: Option<bool>,
     /// 창에서 만들었는지.
     #[serde(default)]
     pub gui: bool,

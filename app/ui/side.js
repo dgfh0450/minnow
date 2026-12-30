@@ -7,7 +7,7 @@ const OPTS = {
   group: 'project', sort: 'smart', projects: 'manual', card: 'detail', agents: 'full',
   show: { status: true, branch: true, pr: true, issue: true, memo: true, activity: true, memory: true },
   hideSleeping: false, keepDefault: true, hideDefault: false, hideDetached: false, hideCli: false,
-  only: [], hidden: [], order: [], spaceOrder: [], folded: [],
+  only: [], hidden: [], order: [], spaceOrder: [], folded: [], pinned: [],
 };
 const opts = (() => {
   let old = {};
@@ -22,7 +22,9 @@ function shortModel(m) {
   const p = /^(?:.*\.)?claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(m || '');
   return p ? `${p[1][0].toUpperCase()}${p[1].slice(1)} ${p[2]}${p[3] ? `.${p[3]}` : ''}` : m || '';
 }
-const calls = a => a.status === 'needs_approval' || a.status === 'failed' || a.attention;
+/** 끝난 일을 아직 보지 않았는지. 메뉴에서 직접 바꾼 표시가 먼저다. */
+const unseen = a => (marks[a.id]?.at === a.since && 'read' in marks[a.id] ? !marks[a.id].read : a.attention);
+const calls = a => a.status === 'needs_approval' || a.status === 'failed' || unseen(a);
 const activity = x => Math.max(0, ...tabsOf(x.id).map(a => a.since));
 const isMain = x => !!x.root && !x.linked;
 const asleep = x => !tabsOf(x.id).some(a => live(a) && a.status !== 'sleeping');
@@ -58,6 +60,7 @@ function sideGroups() {
   // 마우스를 올려 둔 동안에는 순서를 바꾸지 않아 엉뚱한 것을 누르지 않게 한다.
   const hold = opts.sort !== 'manual' && $('list').matches(':hover') && list.every(x => lastOrder.includes(x.id));
   list.sort(hold ? byOrder(lastOrder, x => x.id) : opts.sort === 'manual' ? byOrder(opts.spaceOrder, x => x.id) : SORTS[opts.sort]);
+  list.sort((a, b) => opts.pinned.includes(b.id) - opts.pinned.includes(a.id));
   let groups;
   if (opts.group === 'project') {
     const m = new Map();
@@ -109,11 +112,11 @@ function drawSide() {
   $('activity').hidden = !showing();
   $('list').hidden = $('search-box').hidden = showing();
   if (showing()) return drawActivity();
-  const groups = sideGroups(), s = opts.show, all = st.spaces;
+  const muted = load('muted', []), groups = sideGroups(), s = opts.show, all = st.spaces;
   const data = groups.map(g => ({ key: g.key, label: g.label, git: g.git, project: g.project, folded: opts.folded.includes(g.key) && !st.filter, count: g.spaces.length,
     calls: g.spaces.some(x => tabsOf(x.id).some(calls)), spaces: g.spaces.map(x => {
       const tabs = tabsOf(x.id), agents = tabs.filter(a => a.tab === 'claude'), top = urgent(tabs);
-      return { id: x.id, title: x.title, on: x.id === st.space && !st.board, attention: x.id !== st.space && tabs.some(a => a.attention),
+      return { id: x.id, title: x.title, on: x.id === st.space && !st.board, attention: tabs.some(a => (x.id !== st.space || marks[a.id]?.read === false) && unseen(a)), pin: opts.pinned.includes(x.id), muted: muted.includes(x.id),
         when: top && ago(Math.max(...tabs.map(a => a.since))), top: top?.status, memo: s.memo && x.memo, branch: s.branch && (x.branch || (x.root ? '분리된 HEAD' : x.path)),
         from: opts.group === 'project' ? null : project(x), issue: s.issue && x.issue,
         pr: s.pr && x.pr && { n: x.pr.number, title: x.pr.title, bad: x.pr.failed.length > 0 || x.pr.conflict, state: x.pr.state },
@@ -124,7 +127,9 @@ function drawSide() {
   const lost = space() && !st.filter && hiddenBy(space()), n = filterCount();
   const cut = st.agents.filter(a => a.interrupted && a.status === 'sleeping');
   part($('list'), [data, gone, lost, n, cut.map(a => [a.id, nameOf(a)]), opts, st.filter, all.length], () => {
+    const heads = data.filter(g => g.label), shut = heads.every(g => opts.folded.includes(g.key)), what = opts.group === 'project' ? '모든 프로젝트' : '모든 묶음';
     const out = [h('div.section', {}, h('span.fill', {}, opts.group === 'project' ? '프로젝트' : '워크스페이스'),
+      heads.length > 0 && !st.filter && iconButton(shut ? 'unfold-all' : 'fold-all', `${what} ${shut ? '펼치기' : '접기'}`, () => foldAll(heads.map(g => g.key), !shut), '.small'),
       h('span.options', {}, iconButton('sliders', n ? `워크스페이스 옵션 (필터 ${n}개 적용 중)` : '워크스페이스 옵션', sideOptions, `.small${n ? '.on' : ''}`), n > 0 && h('span.count', {}, String(n))),
       iconButton('folder-plus', '프로젝트 추가', addProjectMenu, '.small'), iconButton('plus', `새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
     if (cut.length) out.push(h('div.lost.restore', { title: cut.map(a => `${st.spaces.find(x => x.id === a.space)?.title || ''} · ${nameOf(a)}`).join('\n') }, h('span', {}, `지난번에 열려 있던 Claude ${cut.length}개`), h('div.row', {},
@@ -141,6 +146,8 @@ function drawSide() {
     return out;
   });
 }
+/** 보이는 묶음만 바꾼다. 다른 묶기 방식에서 접어 둔 것은 그대로 둔다. */
+const foldAll = (keys, shut) => setOpt('folded', [...opts.folded.filter(k => !keys.includes(k)), ...(shut ? keys : [])]);
 const badge = name => h('span.badge', {}, [...name].filter(c => /[\p{L}\p{N}]/u.test(c)).slice(0, 2).join('').toUpperCase());
 const showProject = k => setOpt('hidden', opts.hidden.filter(x => x !== k));
 function hideProject(k) {
@@ -174,7 +181,7 @@ function card(x, g) {
     x.pr && h(`span.pr${x.pr.bad ? '.bad' : ''}.${x.pr.state}`, { title: x.pr.title }, icon('pull'), `#${x.pr.n}`)].filter(Boolean);
   const graph = iconButton('graph', 'Git 그래프', () => openGraph(x.id), '.small'), second = !small && (facts || links.length > 0);
   const el = h(`div.card${x.on ? '.on' : ''}${x.attention ? '.attention' : ''}${small ? '.small' : ''}`, { onclick: e => go(e), oncontextmenu: e => spaceMenu(e, x.id) },
-    h('button.top', { onclick: e => go(e) }, s.status && h(`span.dot.${x.top || 'none'}`, { title: x.top ? LABEL[x.top] : '탭 없음' }), h('span.title', { title: x.title }, x.title),
+    h('button.top', { onclick: e => go(e) }, s.status && h(`span.dot.${x.top || 'none'}`, { title: x.top ? LABEL[x.top] : '탭 없음' }), h('span.title', { title: x.title }, x.title), x.pin && h('span.tiny', { title: '위에 고정함' }, icon('pin')), x.muted && h('span.tiny', { title: '이 worktree의 알림을 껐습니다' }, icon('mute')),
       small && links, h('span.when', {}, x.when || '')),
     h('span.more', {}, !second && graph, iconButton('more', '더 보기', e => spaceMenu(e, x.id), '.small')),
     second && h('div.facts', {}, h('span.fill', { title: facts }, facts), links, graph),

@@ -21,6 +21,21 @@ function line(now, save, { hint = '', unit = '', number = false, wide = false } 
   } });
   return unit ? h('span.unit', {}, i, unit) : i;
 }
+/** 여러 줄. 칸을 떠나거나 Ctrl+Enter를 누를 때 저장한다. */
+function area(now, save, hint) {
+  let old = now;
+  const t = h('textarea', { value: old, placeholder: hint, spellcheck: false, rows: Math.min(14, Math.max(4, old.split('\n').length + 1)), onkeydown: e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) t.blur();
+    if (e.key === 'Escape') { e.stopPropagation(); t.value = old; t.blur(); }
+  }, onblur: async () => {
+    const v = t.value.trimEnd();
+    if (v === old) return;
+    if (await save(v) === false) t.value = old; else old = v;
+  } });
+  return t;
+}
+/** 0.7.0 이전의 데몬은 모르는 설정이다. */
+const later = (v, make) => (v.setup_when ? make() : h('span.dim', {}, '데몬을 다시 켜면 쓸 수 있습니다'));
 async function setConfig(k, v) {
   const c = await act('config', { set: [k, String(v)] });
   if (!c) return false;
@@ -107,7 +122,9 @@ function projectRows(root) {
     row('worktrees', 'worktree 위치', '바꿔도 이미 만든 worktree는 옮기지 않습니다.', '폴더 경로', v => h('span.row', {}, line(v.worktrees, t => (t ? set({ worktrees: t }) : false), { wide: true }), h('button.btn', { onclick: async () => { const f = await invoke('pick_folder', { from: null }).catch(fail); if (f && await set({ worktrees: f }) !== false) drawSettings(); } }, '고르기'))),
     row('copy', '새 worktree로 복사할 파일', '.env처럼 Git에 없는 파일을 쉼표로 나눠 적습니다.', 'env', v => line(v.copy.join(', '), t => set({ copy: t.split(',').map(s => s.trim()).filter(Boolean) }), { hint: '.env, .env.local', wide: true })),
     row('install', '자동 설치', '새 worktree에서 잠금 파일에 맞는 설치 명령을 실행합니다.', 'pnpm npm install', v => sw(v.install, on => set({ install: on }))),
-    row('setup', '준비 명령', '설치 다음에 실행합니다.', 'setup script', v => line(v.setup || '', t => set({ setup: t }), { hint: '없음', wide: true })),
+    row('setup', '셋업 스크립트', `새 worktree를 만들 때 그 폴더에서 자동 설치 다음에 실행합니다. 한 줄이라도 실패하면 멈춥니다. ${MAC ? 'sh' : 'cmd'} 문법이며, 첫 줄을 #!/usr/bin/env bash로 시작하면 ${MAC ? 'bash' : 'Git Bash'}로 실행합니다.\n쓸 수 있는 변수: MINNOW_ROOT(원래 저장소), MINNOW_WORKTREE, MINNOW_WORKSPACE_NAME`, 'setup script 준비 명령 설정 스크립트', v => area(v.setup || '', t => set({ setup: t }).then(ok => { if (ok !== false) drawSettings(); return ok; }), MAC ? 'cp "$MINNOW_ROOT/.env" .\npnpm install' : 'copy "%MINNOW_ROOT%\\.env" .\npnpm install')),
+    row('setup-when', '셋업 스크립트 실행 시기', '새 worktree를 만들 때의 기본 동작입니다. 만드는 창에서 바꿀 수 있고, 건너뛰면 자동 설치도 하지 않습니다.', 'setup ask skip', v => later(v, () => seg(v.setup_when, { run: '항상 실행', ask: '매번 묻기', skip: '건너뛰기' }, k => { v.setup_when = k; set({ setup_when: k }); }))),
+    row('setup-wait', '셋업 스크립트가 끝난 뒤 Claude 시작', '끄면 바로 시작하고, 스크립트는 옆 탭에서 함께 돕니다.', 'setup wait', v => later(v, () => sw(v.setup_wait, on => set({ setup_wait: on })))),
   ]),
     { id: 'project-shown', label: '왼쪽 목록에 표시', desc: '숨겨도 터미널과 에이전트는 계속 실행됩니다.', words: '숨기기', make: () => sw(!opts.hidden.includes(root), v => (v ? showProject(root) : setOpt('hidden', [...opts.hidden, root]))) }, drop,
   ];

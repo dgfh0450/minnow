@@ -141,15 +141,16 @@ async function newWork(from) {
   const task = h('textarea', { placeholder: 'Claude에게 시킬 일. 이름을 비우면 이 내용을 보고 짓습니다.' });
   const where = h('input', { spellcheck: false }), whereRow = field('worktree를 둘 폴더 (이 프로젝트에서 처음이라 한 번만 묻습니다)', where);
   const memo = h('input', { placeholder: '메모 작성' }), branch = h('input', { placeholder: '자동', spellcheck: false });
-  const base = h('input', { placeholder: '지금 커밋 (HEAD)', spellcheck: false }), setup = h('input', { type: 'checkbox', checked: true }), here = h('input', { type: 'checkbox', onchange: () => draw() });
+  const base = h('input', { placeholder: '지금 커밋 (HEAD)', spellcheck: false }), here = h('input', { type: 'checkbox', onchange: () => draw() });
   const hereRow = h('label.check', {}, here, 'worktree를 만들지 않고 이 폴더에서 열기'), more = h('input', { type: 'checkbox' });
-  const tree = [field('브랜치', branch), field('다음에서 만들기', base)], two = h('div.two', {}, tree), setupRow = h('label.check', {}, setup, '설정 실행 (자동 설치와 준비 명령)');
+  const tree = [field('브랜치', branch), field('다음에서 만들기', base)], two = h('div.two', {}, tree), setupRow = h('div.field', {}); let setup = null;
   const nameRow = h('div.field', {}, h('div', {}, '이름 ', h('small', {}, '[선택 사항]')), name.box);
   const draw = () => {
     const only = here.checked || !info, s = name.source();
     whereRow.hidden = only || info.registered;
     nameRow.hidden = two.hidden = setupRow.hidden = only;
     hereRow.hidden = !info;
+    setupRow.hidden ||= !setup;
     memo.parentElement.hidden = only;
     tree[0].hidden = !!s;
     tree[1].hidden = !!(s && (s.pr || s.base));
@@ -163,18 +164,21 @@ async function newWork(from) {
     if (n !== checking) return;
     if (v) { cwd = v.root; where.value = v.project.worktrees; }
     info = v;
+    setup = v?.project.setup || v?.project.install ? setupPick(v.project) : null;
+    setupRow.replaceChildren(...(setup ? [setup.box] : []));
     fill();
     name.moved();
     draw();
   };
   const reset = () => { name.reset(); for (const el of [task, memo, branch]) el.value = ''; name.input.focus(); };
   const d = dialog('새 작업', [
-    field('프로젝트', pick), whereRow, nameRow, field('지시', task),
-    h('details', {}, h('summary', {}, '고급'), h('div.body', {}, two, field('메모', memo), setupRow, hereRow)),
+    field('프로젝트', pick), whereRow, nameRow, field('지시', task), setupRow,
+    h('details', {}, h('summary', {}, '고급'), h('div.body', {}, two, field('메모', memo), hereRow)),
   ], { ok: '워크트리 만들기', extra: h('label.check.left', {}, more, '더 만들기'), submit: async () => {
     if (busy) return false;
     const text = el => el.value.trim() || null, wt = !!info && !here.checked, s = wt ? name.source() : null;
     if (!cwd) { toast('프로젝트를 고르세요', true); return false; }
+    if (wt && setup && setup.skip() === null) { toast('셋업 스크립트를 실행할지 고르세요', true); return false; }
     busy = true;
     try {
       if (wt && !info.registered) {
@@ -183,7 +187,7 @@ async function newWork(from) {
         draw();
       }
       const v = await act('new', { ...NEW, cwd, worktree: wt, task: text(task), name: wt ? name.name() : null, issue: s?.issue ?? null, pr: s?.pr ?? null,
-        branch: wt ? s?.branch ?? (s ? null : text(branch)) : null, base: wt ? s?.base ?? text(base) : null, memo: wt ? text(memo) : null, skip_setup: !setup.checked });
+        branch: wt ? s?.branch ?? (s ? null : text(branch)) : null, base: wt ? s?.base ?? text(base) : null, memo: wt ? text(memo) : null, skip_setup: setup?.skip() ?? false });
       if (!v) return false;
       if (more.checked) { toast('만드는 중입니다'); reset(); return false; }
       st.want = v.id;
@@ -194,4 +198,24 @@ async function newWork(from) {
   name.input.focus();
   await check();
   if (!info && name.input === document.activeElement) pick.focus();
+}
+
+/** 새 worktree에서 설정을 돌릴지 고르는 칸. "매번 묻기"면 고르기 전까지 skip()이 null이다. */
+function setupPick(p) {
+  let skip = !p.setup ? false : p.setup_when === 'ask' ? null : p.setup_when === 'skip';
+  const lines = (p.setup || '').split('\n').filter(l => l.trim()), box = h('div.setup-pick', {});
+  const draw = () => box.replaceChildren(h('div.row', {}, h('span.fill', {}, p.setup ? '셋업 스크립트' : '자동 설치'),
+    h('div.choice', { role: 'group' }, [[false, '실행'], [true, '건너뛰기']].map(([v, t]) => h(`button${skip === v ? '.on' : ''}`, { type: 'button', 'aria-pressed': String(skip === v), onclick: () => { skip = v; draw(); } }, t)))),
+  p.setup && h('pre.dim', { title: p.setup }, lines.slice(0, 3).join('\n') + (lines.length > 3 ? `\n… ${lines.length - 3}줄 더` : '')));
+  draw();
+  return { box, skip: () => skip };
+}
+/** 프로젝트 설정대로 건너뛸지 정한다. "매번 묻기"면 묻고, 취소하면 null이다. */
+async function skipSetup(root) {
+  const p = (await act('project', { cwd: root, set: null }))?.project;
+  if (!p) return null;
+  const pick = setupPick(p);
+  if (pick.skip() !== null) return pick.skip();
+  const ok = await closed(dialog(`${folderName(root)}: 셋업 스크립트를 실행할까요?`, [pick.box], { ok: '워크트리 만들기', submit: () => { if (pick.skip() === null) { toast('실행이나 건너뛰기를 고르세요', true); return false; } } }));
+  return ok ? pick.skip() : null;
 }

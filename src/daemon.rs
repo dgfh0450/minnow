@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    git, github, platform, sessions,
+    git, github, platform, sessions, setup,
     proto::*,
     status::Detector,
     term::{self, Term},
@@ -91,6 +91,8 @@ struct Agent {
     session_model: Option<String>,
     /// 상태 표시를 뺀 마지막 터미널 제목. 바뀌면 대화 제목도 바뀌었을 수 있다.
     osc: String,
+    /// 셋업 스크립트가 끝나기를 기다리는 쪽에 성공했는지 알린다.
+    done: Option<mpsc::Sender<bool>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -215,7 +217,7 @@ impl State {
         let Some(i) = self.agents.iter().position(|a| a.info.id == id) else { return };
         let space = self.agents.remove(i).info.space;
         let _ = fs::remove_file(home.join(format!("settings-{id}.json")));
-        let _ = fs::remove_file(home.join(format!("setup-{id}.log")));
+        setup::remove(home, id);
         self.messages.retain(|m| m.to != id);
         let empty = !self.agents.iter().any(|a| a.info.space == space);
         self.spaces.retain(|x| x.id != space || !empty || (x.linked && !x.path.as_os_str().is_empty()));
@@ -305,6 +307,7 @@ impl Agent {
             background: false,
             session_model: None,
             osc: String::new(),
+            done: None,
         }
     }
 
@@ -605,7 +608,7 @@ fn default_worktrees(root: &Path) -> PathBuf {
 }
 
 fn default_project(root: &Path) -> Project {
-    Project { worktrees: default_worktrees(root), setup: None, install: true, copy: Vec::new(), folder: false }
+    Project { worktrees: default_worktrees(root), setup: None, setup_when: When::Run, setup_wait: true, install: true, copy: Vec::new(), folder: false }
 }
 
 fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
@@ -625,7 +628,13 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
     }
     n.worktree |= n.branch.is_some() || n.issue.is_some() || n.pr.is_some();
     if n.worktree {
-        git::main_root(&n.cwd).context("Git 저장소가 아니라 worktree를 만들 수 없음")?;
+        let root = git::main_root(&n.cwd).context("Git 저장소가 아니라 worktree를 만들 수 없음")?;
+        let when = d.lock().projects.get(&*root.to_string_lossy()).filter(|p| p.setup.is_some()).map_or(When::Run, |p| p.setup_when);
+        match when {
+            _ if n.skip_setup.is_some() => {}
+            When::Ask => bail!("이 프로젝트는 셋업 스크립트를 돌릴지 매번 정해야 함. --setup 또는 --skip-setup을 붙이세요"),
+            when => n.skip_setup = Some(when == When::Skip),
+        }
     }
     let blank = |s: &Option<String>| s.as_deref().is_none_or(|t| t.trim().is_empty());
     if let (true, Some(i)) = (blank(&n.task), n.issue) {
@@ -696,6 +705,7 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
             queued: 0,
             resumable: n.resume.is_some(),
             interrupted: false,
+            setup: false,
             mcp: n.mcp.clone(),
             plugins: n.plugins.clone(),
             pid: None,
@@ -759,6 +769,7 @@ fn fail(d: &D, id: &str, why: &str) {
     d.update(|s| {
         let Ok(a) = s.find(id) else { return };
         a.info.note = Some(why.to_string());
+        a.done = None;
         a.info.attention = true;
         a.set_status(Status::Failed);
         worker_ended(s, id, &format!("시작하지 못했습니다: {why}"));
@@ -885,7 +896,7 @@ fn prepare(d: &D, id: &str, n: &NewAgent) -> Result<()> {
     }
     if name.foreign {
         // 설치 스크립트가 외부 코드를 실행하고 복사한 `.env`를 읽을 수 있다.
-        let text = "다른 저장소에서 온 PR이라 파일 복사, 설치, 준비 명령을 건너뛰었습니다. 내용을 확인한 뒤 직접 실행하세요.";
+        let text = "다른 저장소에서 온 PR이라 파일 복사, 설치, 셋업 스크립트를 건너뛰었습니다. 내용을 확인한 뒤 직접 실행하세요.";
         return d.update(|s| {
             s.push(id, USER, Kind::Notice, text.into());
             s.find(id).map(|a| a.info.note = None)
@@ -893,17 +904,52 @@ fn prepare(d: &D, id: &str, n: &NewAgent) -> Result<()> {
     }
     let copied = workspace::copy_files(&root, &w.path, &project.copy)?;
     d.update(|s| s.find_space(&space).map(|x| x.copied = copied))?;
-    if let (true, Some(command)) = (project.install && !n.skip_setup, workspace::install_command(&w.path)) {
+    let skip = n.skip_setup == Some(true);
+    if let (true, Some(command)) = (project.install && !skip, workspace::install_command(&w.path)) {
         // 설치도 빌드 자리를 나눠 쓴다. 실패해도 에이전트는 시작한다.
         let _slot = Slot::wait(d);
         if let Err(e) = run_step(d, id, command, &w.path, &key) {
             d.update(|s| s.push(id, USER, Kind::Notice, format!("{command} 실패: {e:#}")));
         }
     }
-    if let Some(command) = project.setup.as_ref().filter(|_| !n.skip_setup) {
-        run_step(d, id, command, &w.path, &key)?;
+    if project.setup.is_some() && !skip {
+        let done = run_setup(d, id)?;
+        if project.setup_wait {
+            d.update(|s| s.find(id).map(|a| a.info.note = Some("셋업 스크립트 실행 중".into())))?;
+            if !done.recv().unwrap_or(false) {
+                bail!("셋업 스크립트가 끝나지 않았습니다. 셋업 탭에서 출력을 보고 다시 실행하거나, 이대로 Claude를 열 수 있습니다.");
+            }
+        }
     }
     d.update(|s| s.find(id).map(|a| a.info.note = None))
+}
+
+/// 셋업 스크립트를 터미널 탭으로 띄운다. 성공하면 탭이 닫히고, 실패하면 출력과 함께 남는다.
+fn run_setup(d: &D, for_id: &str) -> Result<mpsc::Receiver<bool>> {
+    let (tx, rx) = mpsc::channel();
+    d.update(|s| {
+        let mut info = s.find(for_id)?.info.clone();
+        s.next_agent += 1;
+        info.id = format!("t{}", s.next_agent);
+        (info.name, info.named, info.title, info.tab, info.setup) = ("셋업".into(), true, None, Tab::Shell, true);
+        (info.status, info.since, info.note) = (Status::Waiting, now_ms(), None);
+        (info.coordinator, info.task_open, info.session_id, info.model) = (None, false, None, None);
+        let mut a = Agent::new(info);
+        a.done = Some(tx);
+        s.agents.push(a);
+        Ok(rx)
+    })
+}
+
+/// 지금 저장된 스크립트로 띄운다. 고친 뒤 다시 실행하면 고친 것이 돈다.
+fn setup_command(d: &D, info: &AgentInfo) -> Result<CommandBuilder> {
+    let root = git::main_root(&info.cwd)?;
+    let script = d.lock().projects.get(&*root.to_string_lossy()).and_then(|p| p.setup.clone()).context("셋업 스크립트가 없음")?;
+    let mut c = setup::command(&d.home, &info.id, &script)?;
+    c.env("MINNOW_ROOT", &root);
+    c.env("MINNOW_WORKTREE", &info.cwd);
+    c.env("MINNOW_WORKSPACE_NAME", info.cwd.file_name().unwrap_or_default());
+    Ok(c)
 }
 
 fn run_step(d: &D, id: &str, command: &str, dir: &Path, root: &str) -> Result<()> {
@@ -921,7 +967,7 @@ fn run_step(d: &D, id: &str, command: &str, dir: &Path, root: &str) -> Result<()
         .stderr(file)
         .status()?;
     if !status.success() {
-        bail!("준비 명령 실패({status}). worktree는 남아 있음. 로그: {}", log.display());
+        bail!("실패({status}). 로그: {}", log.display());
     }
     Ok(())
 }
@@ -969,7 +1015,11 @@ fn launch(d: &D, id: &str) -> Result<()> {
         (a.info.clone(), run, size, config)
     };
     let shell = info.tab != Tab::Claude;
-    let mut cmd = if shell {
+    // env_clear가 지우지 않게 스크립트의 변수는 나중에 넣는다.
+    let script = if info.setup { Some(setup_command(d, &info)?) } else { None };
+    let mut cmd = if let Some(c) = &script {
+        c.clone()
+    } else if shell {
         let (mut program, mut args) = platform::user_shell();
         if !config.shell.is_empty() {
             (program, args) = (platform::find_program(&config.shell), &[]);
@@ -995,6 +1045,11 @@ fn launch(d: &D, id: &str) -> Result<()> {
     // 이미지를 Kitty 형식으로 내보내게 한다. GUI는 픽셀을 받아 직접 그린다.
     cmd.env("CLAUDE_CODE_FORCE_TERMINAL_IMAGES", if config.image_mb > 0 { "1" } else { "0" });
     cmd.env("MINNOW_HOME", &d.home);
+    for k in setup::VARS {
+        if let Some(v) = script.as_ref().and_then(|c| c.get_env(k)) {
+            cmd.env(k, v);
+        }
+    }
     if !shell {
         claude_args(d, &mut cmd, &info, run, &config)?;
     }
@@ -1106,6 +1161,31 @@ fn launch(d: &D, id: &str) -> Result<()> {
             if a.run != run {
                 return;
             }
+            let code = status.as_ref().map_or(1, |s| s.exit_code());
+            if let Some(done) = a.done.take() {
+                let _ = done.send(code == 0);
+            }
+            if a.info.setup && code != 0 && a.info.status != Status::Exited {
+                let rows = a.rt.take().and_then(|rt| rt.term.history().ok()).map_or(Vec::new(), |h| h.rows);
+                let log = d3.home.join(format!("setup-{id3}.log"));
+                let _ = fs::write(&log, rows.join("\n"));
+                let last: Vec<&str> = rows.iter().map(String::as_str).filter(|l| !l.is_empty()).collect();
+                a.info.note = Some(format!("종료 코드 {code}\n\n{}\n\n전체 출력: {}", last[last.len().saturating_sub(20)..].join("\n"), log.display()));
+                a.info.attention = true;
+                a.set_status(Status::Failed);
+                return;
+            }
+            if a.info.setup && code == 0 {
+                // 고쳐서 다시 실행해 성공했으면 기다리던 Claude를 시작한다.
+                let space = a.info.space.clone();
+                for x in s.agents.iter_mut().filter(|x| x.info.space == space && x.info.tab == Tab::Claude) {
+                    if x.run == 0 && x.info.status == Status::Failed && x.info.session_id.is_none() {
+                        (x.info.note, x.info.attention) = (None, false);
+                        x.set_status(Status::Waiting);
+                    }
+                }
+                return s.drop_agent(&d3.home, &id3);
+            }
             if shell {
                 return s.drop_agent(&d3.home, &id3); // 셸을 끝내면 탭도 닫힌다.
             }
@@ -1113,7 +1193,6 @@ fn launch(d: &D, id: &str) -> Result<()> {
             if a.info.status == Status::Sleeping {
                 return; // 일부러 재웠음
             }
-            let code = status.as_ref().map_or(1, |s| s.exit_code());
             let sending = a.sending.take();
             if code != 0 && a.info.status != Status::Exited {
                 let tail: String = last.unwrap_or_default().lines().rev().take(3).collect::<Vec<_>>().join(" / ");
@@ -1884,6 +1963,8 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                     if let Some(c) = x.setup {
                         p.setup = Some(c).filter(|c| !c.trim().is_empty());
                     }
+                    p.setup_when = x.setup_when.unwrap_or(p.setup_when);
+                    p.setup_wait = x.setup_wait.unwrap_or(p.setup_wait);
                     p.install = x.install.unwrap_or(p.install);
                     p.copy = x.copy.unwrap_or(std::mem::take(&mut p.copy));
                 }

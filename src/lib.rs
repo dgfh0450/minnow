@@ -11,6 +11,8 @@ pub mod project;
 pub mod proto;
 pub mod sessions;
 pub mod status;
+pub mod setup;
+pub mod sheet;
 pub mod term;
 pub mod tidy;
 pub mod usage;

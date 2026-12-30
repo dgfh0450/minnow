@@ -46,6 +46,12 @@ struct NewArgs {
     /// 켤 플러그인: all, none, 또는 쉼표로 나눈 이름 (기본: config의 plugins)
     #[arg(long)]
     plugins: Option<String>,
+    /// 자동 설치와 셋업 스크립트를 돌린다 (기본: 프로젝트 설정)
+    #[arg(long, conflicts_with = "skip_setup")]
+    setup: bool,
+    /// 자동 설치와 셋업 스크립트를 건너뛴다
+    #[arg(long)]
+    skip_setup: bool,
     /// 작업할 폴더 (기본: 현재 폴더)
     #[arg(long, short = 'C')]
     dir: Option<PathBuf>,
@@ -123,9 +129,15 @@ enum Cmd {
         /// 새 worktree를 둘 폴더 (기본: <저장소>-worktrees)
         #[arg(long)]
         worktrees: Option<PathBuf>,
-        /// 새 worktree마다 실행할 명령. 빈 문자열이면 지운다
+        /// 새 worktree마다 돌릴 셋업 스크립트. '-'면 표준 입력에서 읽고, 빈 문자열이면 지운다
         #[arg(long)]
         setup: Option<String>,
+        /// 셋업 스크립트를 언제 돌릴지: run, ask, skip
+        #[arg(long)]
+        setup_when: Option<String>,
+        /// 셋업 스크립트가 끝난 뒤에 Claude를 시작할지: on, off
+        #[arg(long)]
+        setup_wait: Option<String>,
         /// 잠금 파일에 맞는 설치 명령을 자동으로 실행할지: on, off
         #[arg(long)]
         install: Option<String>,
@@ -247,7 +259,15 @@ fn start(op: Op) -> Result<Value> {
 
 fn show_project(root: &str, p: &Project) {
     println!("{root}\n  worktree 위치  {}", p.worktrees.display());
-    println!("  setup          {}", p.setup.as_deref().unwrap_or("(없음)"));
+    let when = match p.setup_when {
+        When::Run => "항상",
+        When::Ask => "매번 묻기",
+        When::Skip => "건너뛰기",
+    };
+    println!("  setup          {}", p.setup.as_deref().map_or("(없음)".into(), |t| t.replace('\n', "\n                 ")));
+    if p.setup.is_some() {
+        println!("  setup 실행     {when}, {}", if p.setup_wait { "끝난 뒤 Claude 시작" } else { "Claude와 함께 시작" });
+    }
     println!("  자동 설치      {}", if p.install { "on" } else { "off" });
     println!("  복사할 파일    {}", if p.copy.is_empty() { "(없음)".into() } else { p.copy.join(", ") });
 }
@@ -274,6 +294,7 @@ fn new_op(a: NewArgs, task: Option<String>, worker: bool) -> Result<Op> {
         mcp: a.mcp.map(|m| mcp_path(m, &cwd2)),
         plugins: a.plugins,
         worker,
+        skip_setup: (a.setup || a.skip_setup).then_some(a.skip_setup),
         ..Default::default()
     }))
 }
@@ -457,20 +478,29 @@ fn run(cmd: Cmd) -> Result<()> {
             all.iter().for_each(|(root, p)| show_project(root, p));
             return Ok(());
         }
-        Cmd::Project { dir, worktrees, setup, install, copy, .. } => {
+        Cmd::Project { dir, worktrees, setup, setup_when, setup_wait, install, copy, .. } => {
             let dir = std::path::absolute(dir.unwrap_or(cwd.clone()))?;
-            let install = match install.as_deref() {
-                None => None,
-                Some("on") => Some(true),
-                Some("off") => Some(false),
-                _ => bail!("--install은 on 또는 off"),
+            let on = |v: Option<String>, name: &str| match v.as_deref() {
+                None => Ok(None),
+                Some("on") => Ok(Some(true)),
+                Some("off") => Ok(Some(false)),
+                _ => bail!("{name}은 on 또는 off"),
             };
+            let (install, setup_wait) = (on(install, "--install")?, on(setup_wait, "--setup-wait")?);
+            let setup_when = match setup_when.as_deref() {
+                None => None,
+                Some("run") => Some(When::Run),
+                Some("ask") => Some(When::Ask),
+                Some("skip") => Some(When::Skip),
+                _ => bail!("--setup-when은 run, ask, skip 중 하나"),
+            };
+            let setup = setup.map(|t| if t.is_empty() { Ok(t) } else { text(t) }).transpose()?;
             let copy = copy.map(|c| c.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect());
             let mut client = connect()?;
             if worktrees.is_none() {
                 ask_location(&mut client, &dir)?;
             }
-            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, install, copy, folder: false };
+            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, setup_when, setup_wait, install, copy, folder: false };
             let v = client.call(Op::Project { cwd: dir, set: Some(set) })?;
             show_project(v["root"].as_str().unwrap_or("?"), &serde_json::from_value(v["project"].clone())?);
             return Ok(());

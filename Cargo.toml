@@ -1,6 +1,6 @@
 [package]
 name = "minnow"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 publish = false
 description = "Claude Code 여러 개를 데몬에서 돌리는 가벼운 작업 환경"
@@ -12,7 +12,9 @@ exclude = ["spikes"]
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+calamine = "0.41"
 clap = { version = "4", features = ["derive"] }
+encoding_rs = "0.8"
 # 해석부. 공식 사전 빌드를 받아 정적 링크한다 (.cargo/config.toml 참고).
 ghostty-vt = { version = "0.9", features = ["png"] }
 interprocess = "2.4"
@@ -20,6 +22,7 @@ portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_Shell"] }

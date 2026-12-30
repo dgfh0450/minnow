@@ -87,8 +87,8 @@ async function startTasks(list) {
   const fine = new Map();
   for (const { root, i } of list) {
     const key = taskKey(root, i);
-    if (!fine.has(root)) fine.set(root, await ensureProject(root));
-    const v = fine.get(root) && await act('new', { ...NEW, cwd: root, worktree: true, issue: i.pr ? null : i.number, pr: i.pr ? i.number : null });
+    if (!fine.has(root)) fine.set(root, await ensureProject(root) ? await skipSetup(root) : null);
+    const v = fine.get(root) !== null && await act('new', { ...NEW, cwd: root, worktree: true, issue: i.pr ? null : i.number, pr: i.pr ? i.number : null, skip_setup: fine.get(root) });
     if (!v) { T.making.delete(key); continue; }
     T.making.set(key, { at: Date.now(), id: v.id });
     T.sel.delete(key);

@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{cleanup, connect, files, git, github, graph, panel, platform, project, proto::*, sessions, tidy, usage};
+use minnow::{cleanup, connect, files, git, github, graph, panel, platform, project, proto::*, sessions, sheet, tidy, usage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime::spawn_blocking, ipc::Channel};
@@ -102,7 +102,8 @@ fn tell(handle: &AppHandle, app: &App, news: &mut notify::Watcher, v: &Value) {
 }
 
 #[tauri::command]
-fn notify_set(app: State<App>, set: notify::Settings) {
+fn notify_set(app: State<App>, set: notify::Settings, muted: Vec<String>) {
+    notify::mute(muted);
     *lock(&app.notify) = set;
     if set.on {
         notify::allow();
@@ -164,6 +165,11 @@ async fn changes(cwd: PathBuf, base: Option<String>) -> Answer {
 #[tauri::command]
 async fn read_file(path: PathBuf) -> Answer {
     background(move || Ok(serde_json::to_value(panel::view(&path)?)?)).await
+}
+
+#[tauri::command]
+async fn read_sheet(path: PathBuf, at: Option<usize>) -> Answer {
+    background(move || Ok(serde_json::to_value(sheet::read(&path, at)?)?)).await
 }
 
 /// 그림은 JSON으로 바꾸지 않고 바이트 그대로 보낸다.
@@ -388,7 +394,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
-            call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
+            call, call_slow, focus, watch, tree, changes, read_file, read_image, read_sheet, disk_version, save_file, original, diff,
             pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
             git_graph, git_commit, git_commit_diff, tidy_text, notify_set, notify_test, memory, ports, stop_port

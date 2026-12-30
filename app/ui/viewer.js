@@ -4,7 +4,7 @@ const isMarkdown = p => /\.(md|markdown|mdown|mkd|mdx)$/i.test(p);
 const isMermaid = p => /\.(mmd|mermaid)$/i.test(p);
 const isSvg = p => /\.svg$/i.test(p);
 /** 소스와 미리보기를 오갈 수 있는 파일. */
-const hasPreview = d => d.show === 'text' && (isMarkdown(d.path) || isSvg(d.path) || isMermaid(d.path));
+const hasPreview = d => d.show === 'text' && (isMarkdown(d.path) || isSvg(d.path) || isMermaid(d.path) || isCsv(d.path));
 const bytes = n => (n < 1024 ? `${n}B` : n < 1048576 ? `${(n / 1024).toFixed(1)}KB` : `${(n / 1048576).toFixed(1)}MB`);
 const docText = d => (d.model ? Editor.text(d) : d.text) || '';
 
@@ -42,7 +42,7 @@ function renderMarkdown(d) {
     FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea', 'dialog', 'video', 'audio', 'source', 'track', 'map', 'picture'],
   });
   for (const el of body.querySelectorAll('[class]')) if (!/^language-[\w+#-]+$/.test(el.className)) el.removeAttribute('class');
-  for (const el of body.querySelectorAll('input')) if (el.type === 'checkbox') { el.disabled = true; el.closest('li')?.classList.add('task'); } else el.remove();
+  for (const el of body.querySelectorAll('input')) if (el.type === 'checkbox') { el.disabled = true; el.closest('li')?.classList.add('check'); } else el.remove();
   for (const el of body.querySelectorAll('table')) { const box = h('div.table'); el.replaceWith(box); box.append(el); }
   for (const img of body.querySelectorAll('img')) {
     const src = img.getAttribute('src') || '', path = nearby(d, src);
@@ -125,7 +125,8 @@ async function blobUrl(path) {
 
 /** 미리보기, 그림, 안내 가운데 이 문서에 맞는 것. */
 function viewerBody(d) {
-  if (d.show === 'text') return isSvg(d.path) ? svgView(d) : isMermaid(d.path) ? mermaidView(d) : markdownView(d);
+  if (d.show === 'text') return isSvg(d.path) ? svgView(d) : isMermaid(d.path) ? mermaidView(d) : isCsv(d.path) ? csvView(d) : markdownView(d);
+  if (d.show === 'sheet') return sheetView(d);
   if (d.show === 'image') return imageView(d, () => blobUrl(d.path));
   if (d.show === 'binary') return notice('바이너리 파일 - 표시할 수 없음', bytes(d.size), outsideButton(d));
   if (d.show === 'large') return notice(`이 파일은 너무 커서 열 수 없습니다 (${bytes(d.size)})`, `${bytes(d.limit)}까지 열 수 있습니다.`, outsideButton(d));

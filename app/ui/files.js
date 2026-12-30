@@ -103,7 +103,7 @@ async function finishNaming(n) {
 }
 
 /** 그 경로나 그 아래의 파일을 연 탭: [{d, id}] */
-const docsUnder = path => Object.entries(st.docs).flatMap(([id, list]) => list.filter(d => d.kind === 'file' && under(d.path, path)).map(d => ({ d, id })));
+const docsUnder = path => [['', st.shared], ...Object.entries(st.docs)].flatMap(([id, list]) => list.filter(d => d.kind === 'file' && under(d.path, path)).map(d => ({ d, id })));
 
 async function renamePath(root, from, name) {
   const lost = docsUnder(from).filter(x => unsaved(x.d));
@@ -122,7 +122,8 @@ async function renamePath(root, from, name) {
     Editor.want = null;
     Object.assign(d, { path: moved(d.path), closed: false, comparing: false });
     Object.assign(d, { id: `file:${d.path}`, title: d.path.split(/[\\/]/).pop() });
-    if (st.tabs[id] === old) st.tabs[id] = d.id;
+    for (const k of id ? [id] : Object.keys(st.tabs)) if (st.tabs[k] === old) st.tabs[k] = d.id;
+    if (!id) storeShared();
     await reloadDoc(d);
   }
 }

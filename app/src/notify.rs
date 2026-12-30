@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -15,6 +15,12 @@ const SETTLE: Duration = Duration::from_millis(1500);
 /// 메시지 알림의 이름. 에이전트 id와 겹치지 않는다.
 pub const INBOX: &str = "inbox";
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// 알림을 끈 worktree의 id.
+static MUTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn mute(spaces: Vec<String>) {
+    *MUTED.lock().unwrap_or_else(|e| e.into_inner()) = spaces;
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 pub struct Settings {
@@ -123,6 +129,7 @@ impl Watcher {
 
 fn news(a: &AgentInfo, old: Status, set: Settings) -> bool {
     set.on
+        && !MUTED.lock().unwrap_or_else(|e| e.into_inner()).contains(&a.space)
         && match a.status {
             Status::NeedsApproval => set.ask,
             Status::Failed => set.done,
@@ -252,7 +259,7 @@ mod native {
             set("DisplayName", "minnow");
             if let Ok(home) = minnow::platform::home() {
                 let icon = home.join("icon.png");
-                if icon.is_file() || std::fs::write(&icon, include_bytes!("../icons/icon.png")).is_ok() {
+                if std::fs::write(&icon, include_bytes!("../icons/icon.png")).is_ok() || icon.is_file() {
                     set("IconUri", &icon.to_string_lossy());
                 }
             }

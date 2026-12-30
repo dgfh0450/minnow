@@ -40,7 +40,7 @@ function cleanupRows() {
   return (C.list || []).flatMap(c => {
     const x = st.spaces.find(x => x.id === c.id);
     if (!x) return [];
-    const tabs = st.agents.filter(a => a.space === c.id && live(a)), idle = Math.floor((now - c.used) / DAY), lost = docsOf(c.id).filter(d => d.kind === 'file' && unsaved(d)).map(d => d.title);
+    const tabs = st.agents.filter(a => a.space === c.id && live(a)), idle = Math.floor((now - c.used) / DAY), lost = lostIn(c.id);
     const warnings = [...c.warnings, ...tabs.filter(a => a.status === 'working' || a.status === 'needs_approval').map(a => `${nameOf(a)}: ${LABEL[a.status]}`), ...(lost.length ? [`저장하지 않은 파일: ${lost.join(', ')}`] : [])];
     return [{ id: c.id, title: x.title, where: [project(x), x.branch].filter(Boolean).join(' · '), path: x.path, merged: c.merged, pr: x.pr?.number, idle, used: c.used, warnings, lost: lost.length > 0,
       block: c.locked ? '잠긴 worktree' : c.error, tabs: tabs.length, size: C.sizes[c.id] }];

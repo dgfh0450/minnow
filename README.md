@@ -38,7 +38,7 @@ Mac은 `scripts/bundle-mac.sh`로 `target/release/minnow.app`을 만들어 연�
 터미널 밖에서는 `Ctrl+P`로도 파일 빨리 열기가 뜬다. `Ctrl+,`(Mac은 `⌘,`)는 설정, `Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
 
 새 작업 창의 이름 칸에 이름, 이슈·PR 번호, 검색어, GitHub 주소, 브랜치를 넣으면 후보가 나오고, 고르면 바로 만들어진다 (`Shift`+클릭은 고르기만).
-`gh`는 이 칸에 입력했을 때와 GitHub 탭을 눌렀을 때, 그리고 작업 화면에서만 부른다. 다른 저장소(fork)에서 온 PR은 파일 복사, 설치, 준비 명령을 건너뛴다.
+`gh`는 이 칸에 입력했을 때와 GitHub 탭을 눌렀을 때, 그리고 작업 화면에서만 부른다. 다른 저장소(fork)에서 온 PR은 파일 복사, 설치, 셋업 스크립트를 건너뛴다.
 
 작업 화면(`G`)은 여러 프로젝트의 이슈와 PR을 모아 보여 준다. 맨 위에서 프로젝트를 고르고, 필터에서 상태, 사전 설정, 라벨을 고른다. "시작"을 누르면 바로 worktree와 Claude가 만들어지고, 이미 만든 것은 "열기"로 바뀐다. 여러 개를 골라 한꺼번에 만들 수도 있다.
 `gh`는 화면을 열 때, 조건을 바꾸거나 본문을 열 때, 새로 고칠 때만 부른다. 5분 안에는 받은 목록을 다시 쓴다.
@@ -60,6 +60,10 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 터미널에 나온 `src/a.ts:42`나 웹 주소는 누르면 열린다. Claude Code처럼 마우스를 직접 쓰는 화면에서는 `Ctrl`(Mac은 `⌘`)+클릭이다.
 
 파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. Markdown, SVG, Mermaid(`.mmd`)는 미리보기로 열리고 "소스"를 눌러 고친다. 그림은 그대로 보인다. 10MB가 넘거나 글이 아닌 파일은 뷰어에 안내가 나오고, UTF-8이 아닌 파일은 읽기만 한다.
+
+CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. 보기 전용이며 값만 나온다(셀 색, 병합, 표시 형식, 차트는 빠진다). 2만 행, 256열까지 읽는다.
+
+위쪽 탭을 우클릭해 "모든 곳에 고정"을 고르면 파일이든 터미널이든 어느 worktree에서나 탭 줄 맨 왼쪽(지구본 표시)에 보인다. 같은 메뉴에서 이 worktree에만 고정(핀 표시), 색상, 탭 ID 복사, 다른 탭 모두 닫기를, 왼쪽 worktree를 우클릭하면 위에 고정, 읽음 표시, 알림 끄기, 이름·브랜치·경로 복사를 할 수 있다.
 설정의 "편집기"에서 "저장할 때 자동 정리"를 켜면(기본 꺼짐) 저장하기 전에 `.rs`는 `rustfmt`, 나머지는 그 프로젝트의 `node_modules`에 설치된 Prettier로 정리한다(`node` 필요). 도구가 없으면 그대로 저장하고, 실패하면 알린 뒤 그대로 저장한다.
 연 파일이 디스크에서 바뀌면 새 내용으로 바꾸고, 저장하지 않은 내용이 있으면 바꾸지 않고 알린다.
 
@@ -82,7 +86,7 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 | `minnow recover` | 데몬이 꺼질 때 열려 있던 Claude를 모두 이어서 연다 |
 | `minnow resume` / `worker-stop` / `rm` / `sleep` | 이어 열기 / 중지 / 목록에서 삭제 / 재우기 |
 | `minnow worktree ls` / `memo` / `rename` / `rm` | worktree 목록 / 메모 / 표시 이름 / 삭제 |
-| `minnow project [--worktrees 폴더] [--setup 명령] [--copy .env] [--install on\|off]` | 저장소별 설정 |
+| `minnow project [--worktrees 폴더] [--setup 스크립트] [--setup-when run\|ask\|skip] [--setup-wait on\|off] [--copy .env] [--install on\|off]` | 저장소별 설정 |
 | `minnow pr [worktree] [--send-ci <id>]` | PR 확인 / 실패한 CI를 에이전트에 전달 |
 | `minnow run -- <빌드 명령>` | 동시에 도는 수를 제한해서 실행 |
 | `minnow ports` | 탭에서 띄운 서버가 연 포트 |
@@ -93,7 +97,12 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 ## worktree
 
 - 위치는 저장소마다 처음 만들 때 묻는다. 기본값은 저장소 옆 `<저장소>-worktrees`이고, 저장소 안쪽은 막는다.
-- 만들 때: 파일 복사(`--copy`) → 잠금 파일에 맞는 설치 명령 → setup 순서로 실행한다. 설치가 실패하면 알리고 계속하며, setup이 실패하면 멈춘다.
+- 만들 때: 파일 복사(`--copy`) → 잠금 파일에 맞는 설치 명령 → 셋업 스크립트 순서로 실행한다. 설치가 실패하면 알리고 계속한다.
+- 셋업 스크립트는 프로젝트 설정에 적는다. 여러 줄을 적을 수 있고, 한 줄이라도 실패하면 거기서 멈춘다. "셋업" 탭에서 돌며 성공하면 탭이 닫히고, 실패하면 출력이 남아 고쳐서 다시 실행할 수 있다.
+  - Windows는 cmd, Mac은 sh 문법이다. 첫 줄을 `#!/usr/bin/env bash`로 시작하면 bash(Windows는 Git Bash)로 돌린다.
+  - 쓸 수 있는 변수: `MINNOW_ROOT`(원래 저장소), `MINNOW_WORKTREE`, `MINNOW_WORKSPACE_NAME`
+  - 실행 시기는 항상 실행(기본), 매번 묻기, 건너뛰기 중에 고른다. 새 작업 창에서 바꿀 수 있고, 명령에서는 `--setup`, `--skip-setup`을 쓴다. 건너뛰면 자동 설치도 하지 않는다.
+  - 기본은 스크립트가 끝난 뒤에 Claude를 시작한다. 끄면 함께 시작한다.
 - 지울 때 폴더 전체를 지우고 브랜치는 남긴다. 미커밋 변경, 추적되지 않는 파일, 병합 안 된 커밋, 복사한 뒤 고친 파일,
   일하는 중인 에이전트가 있으면 멈추고 확인받는다. 링크는 링크만 지운다.
 - 그 밖에 `.gitignore`에 걸린 파일은 경고 없이 함께 지워진다.
@@ -123,7 +132,7 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 - `daemon.rs` PTY, 탭, 메시지함, 대기열
 - `status.rs` 상태 감지, `term.rs` 터미널 해석(libghostty-vt를 쓰는 유일한 곳)
 - `proto.rs` 통신 형식, `panel.rs` 파일 트리, 변경 목록, 파일 열기와 저장
-- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/side.js` 왼쪽 목록, `app/ui/newwork.js` 새 작업 창, `app/ui/viewer.js` 미리보기와 안내(`app/ui/vendor/markdown`), `app/ui/history.js` 세션 기록, `app/ui/files.js` 파일 메뉴·빨리 열기·내용 검색·아이콘(`app/ui/vendor/material-icons`), `app/ui/tasks.js` 작업 화면, `app/ui/app.js` 나머지 화면
+- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/sheet.js`와 `src/sheet.rs` 표 뷰어, `app/ui/side.js` 왼쪽 목록, `app/ui/newwork.js` 새 작업 창, `app/ui/viewer.js` 미리보기와 안내(`app/ui/vendor/markdown`), `app/ui/history.js` 세션 기록, `app/ui/files.js` 파일 메뉴·빨리 열기·내용 검색·아이콘(`app/ui/vendor/material-icons`), `app/ui/tasks.js` 작업 화면, `app/ui/app.js` 나머지 화면
 - `git.rs` worktree와 diff, `workspace.rs` 이름 짓기·준비·삭제 확인, `github.rs` PR과 이슈
 - `files.rs` 파일 목록, 내용 검색(`git grep`), 만들기·이름 바꾸기·지우기
 - `usage.rs` 탭별 메모리와 포트, `project.rs` 고른 폴더 살피기와 복제
@@ -133,6 +142,11 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 - `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)
 
 상태와 설정은 `~/.minnow`에 있다 (`MINNOW_HOME`으로 변경). Claude의 전역 설정은 고치지 않는다.
+
+## 앱 아이콘
+
+앱 아이콘은 AI가 만든 이미지다. Google의 이미지 생성 모델 나노바나나 3(Nano Banana 3)로 만들었고(2026-12-30), 모양과 색을 고치지 않고 쓴다.
+원본은 `assets/icon/icon.svg`이고, `python assets/icon/build.py`로 `app/icons`의 `.ico`, `.icns`, PNG를 다시 만든다. 자세한 출처는 `assets/icon/README.md`에 있다.
 
 ## 1단계 검증 결과 (2026-12-29, Windows 11, Claude Code 2.1.358)
 
