@@ -589,7 +589,10 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::WorkerDone { summary, failed } => Op::Done { summary: text(summary)?, failed },
     };
     let asked = matches!(op, Op::Ask { .. });
-    connect()?.call(op)?;
+    let denied = platform::connect(&platform::home()?).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+    if !(denied && outbox::leave(&op)?) {
+        connect()?.call(op)?;
+    }
     println!("{}", if asked { t!("질문을 보냈음. 이제 턴을 끝내면 답이 메시지로 옵니다.") } else { t!("완료") });
     Ok(())
 }

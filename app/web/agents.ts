@@ -1,9 +1,9 @@
 // 에이전트 프로그램(Claude, Codex, Antigravity) 고르기. 무엇이 깔려 있는지는 데몬이 찾는다.
 
-const CLIS: Record<Cli, { name: string; site: string; trial?: boolean }> = {
+const CLIS: Record<Cli, { name: string; site: string }> = {
   claude: { name: 'Claude', site: 'https://claude.com/claude-code' },
-  codex: { name: 'Codex', site: 'https://developers.openai.com/codex', trial: true },
-  antigravity: { name: 'Antigravity', site: 'https://antigravity.google', trial: true },
+  codex: { name: 'Codex', site: 'https://developers.openai.com/codex' },
+  antigravity: { name: 'Antigravity', site: 'https://antigravity.google' },
 };
 const AG: { list: Installed[] | null; config: Config | null } = { list: null, config: null };
 const cliOf = (a: {cli?: Cli} | null | undefined) => (a?.cli && CLIS[a.cli] ? a.cli : 'claude');
@@ -46,7 +46,6 @@ function modelChips(id: Cli, on: string[], pick: (v: string[]) => unknown) {
   return h('div.model-chips', { role: 'group', 'aria-label': tr`${CLIS[id].name}에서 쓸 모델` }, list.map(m => h(`button.model-chip${on.includes(m.id) ? '.on' : ''}`, { type: 'button', 'data-model': m.id, 'aria-pressed': String(on.includes(m.id)),
     onclick: () => pick(on.includes(m.id) ? on.filter(x => x !== m.id) : list.map(x => x.id).filter(x => x === m.id || on.includes(x))) }, m.name)));
 }
-const trial = (id: Cli) => CLIS[id].trial && h('span.trial', { title: tr('붙인 지 얼마 되지 않아 일부 기능이 다르게 동작할 수 있습니다') }, tr('시험 중'));
 
 /** 새 작업 창의 에이전트와 모델 칸. */
 function agentPick() {
@@ -80,7 +79,7 @@ function chooseAgents() {
   let base = own && on.has(own) ? own : [...on][0];
   const box = h('div.agent-list', {});
   const draw = () => box.replaceChildren(...found.map(({ cli: k, path }) => h(`div.agent-row${path ? '' : '.none'}`, { 'data-cli': k },
-    h('label.check', {}, h('input', { type: 'checkbox', checked: on.has(k), disabled: !path, onchange: e => { on[e.target.checked ? 'add' : 'delete'](k); if (!base || !on.has(base)) base = [...on][0]; draw(); } }), icon(k), h('b', {}, CLIS[k].name), trial(k)),
+    h('label.check', {}, h('input', { type: 'checkbox', checked: on.has(k), disabled: !path, onchange: e => { on[e.target.checked ? 'add' : 'delete'](k); if (!base || !on.has(base)) base = [...on][0]; draw(); } }), icon(k), h('b', {}, CLIS[k].name)),
     h('span.fill.dim', { title: path || '' }, path ? '' : tr('설치되지 않음')),
     path ? [modelPick(k, models[k] ?? '', v => { models[k] = v; }, modelsOf(k)), h('label.check', {}, h('input', { type: 'radio', name: 'base', checked: base === k, disabled: !on.has(k), onchange: () => { base = k; } }), tr('기본'))]
       : h('button.btn', { type: 'button', onclick: () => invoke('open_outside', { target: CLIS[k].site, reveal: false }).catch(fail) }, tr('설치 안내')),
@@ -106,7 +105,7 @@ function agentGroups(): SettingGroup[] {
     if (!path) return [name, [{ id: `${k}-none`, label: tr`${name} 사용`, desc: tr('이 PC에서 찾지 못했습니다. 설치한 뒤 다시 찾아 보세요.'), words, make: () => h('button.btn', { onclick: () => invoke('open_outside', { target: CLIS[k].site, reveal: false }).catch(fail) }, tr('설치 안내')) }]];
     const only = usable().length === 1 && !c.off;
     return [name, [
-      { id: k, label: tr`${name} 사용`, desc: CLIS[k].trial ? tr`${path} · 시험 중. 오른쪽의 대화 기록 검색과 MCP·플러그인 고르기는 아직 Claude에서만 됩니다.` : path, words, make: () => sw(!c.off, v => setAgent(k, v ? 'on' : 'off').then(() => drawSettings()), { disabled: only }) },
+      { id: k, label: tr`${name} 사용`, desc: k !== 'claude' ? tr`${path} · 오른쪽의 대화 기록 검색과 MCP·플러그인 고르기는 아직 Claude에서만 됩니다.` : path, words, make: () => sw(!c.off, v => setAgent(k, v ? 'on' : 'off').then(() => drawSettings()), { disabled: only }) },
       { id: `${k}-models`, label: tr`${name}에서 쓸 모델`, desc: tr('여러 개 고를 수 있습니다. 고른 것이 새 탭 메뉴에 바로 나옵니다. 하나도 고르지 않으면 새 작업에서 모두 보여 줍니다.'), words: `${words} model ${tr('모델')}`, make: () => modelChips(k, c.models || [], v => setAgent(`${k}-models`, v.join(',')).then(() => drawSettings())) },
       { id: `${k}-model`, label: tr`${name} 기본 모델`, desc: tr('새로 여는 탭부터 적용됩니다. 새 작업에서 따로 고를 수도 있습니다.'), words: `${words} model ${tr('모델')}`, make: () => modelPick(k, c.model, v => setAgent(`${k}-model`, v)) },
       { id: `${k}-args`, label: tr`${name} 추가 인자`, desc: tr('실행할 때 뒤에 붙입니다. 띄어쓰기로 나누고, 띄어쓰기가 든 값은 따옴표로 묶으세요.'), words: `${words} args option ${tr('옵션 권한')}`, make: () => line(c.args, v => setAgent(`${k}-args`, v), { hint: { claude: '--permission-mode plan', codex: '-s workspace-write', antigravity: '--mode plan' }[k], wide: true }) },

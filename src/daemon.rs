@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::{
     agents::{self, Cli},
-    git, github, platform, sessions, setup,
+    git, github, outbox, platform, sessions, setup,
     proto::*,
     status::{self, Detector, Report, Signal},
     term::{self, Term},
@@ -83,6 +83,8 @@ struct Agent {
     /// 자동 전달이 확인되지 않아 멈춤. 사용자가 직접 전달을 요청하면 풀린다.
     stuck: bool,
     idle_reported: bool,
+    /// 샌드박스에서 남긴 보고를 마지막으로 살핀 대기 시각.
+    outbox_seen: u64,
     /// 실행 자리는 차지했지만 아직 프로세스가 없음.
     launching: bool,
     /// 사용자가 보거나 입력한 마지막 시각.
@@ -234,6 +236,30 @@ impl State {
         }
     }
 
+    /// worker가 조정자에게 묻는다.
+    fn ask(&mut self, me: &str, question: String) -> Result<u64> {
+        let info = self.find(me)?.info.clone();
+        let to = self.coordinator(&info);
+        Ok(self.push(me, &to, Kind::Question, question))
+    }
+
+    /// worker가 맡은 작업의 결과를 보고한다.
+    fn done(&mut self, me: &str, summary: String, failed: bool) -> Result<()> {
+        let a = self.find(me)?;
+        if !a.info.task_open {
+            bail!("{}", t!("보고할 작업이 없거나 이미 보고함"));
+        }
+        a.info.task_open = false;
+        let info = a.info.clone();
+        let to = self.coordinator(&info);
+        let result = if failed { t!("실패") } else { t!("성공") };
+        let branch = self.find_space(&info.space).ok().and_then(|x| x.branch.clone());
+        let branch = branch.map(|b| tr!("\n브랜치: {0}", b)).unwrap_or_default();
+        let body = tr!("결과: {0}\n{1}\n폴더: {2}{3}", result, summary, info.cwd.display(), branch);
+        self.push(me, &to, Kind::Done, body);
+        Ok(())
+    }
+
     fn push(&mut self, from: &str, to: &str, kind: Kind, body: String) -> u64 {
         self.next_message += 1;
         let id = self.next_message;
@@ -304,6 +330,7 @@ impl Agent {
             sending: None,
             stuck: false,
             idle_reported: false,
+            outbox_seen: 0,
             launching: false,
             used_at: 0,
             background: false,
@@ -464,6 +491,16 @@ impl Daemon {
                 }
                 changed = true;
                 continue;
+            }
+            let a = &mut s.agents[i];
+            if a.info.cli.reports() && a.info.status == Status::Idle && a.outbox_seen != a.info.since {
+                a.outbox_seen = a.info.since;
+                for note in outbox::take(&outbox::dir(&self.home, &id)) {
+                    changed |= match note {
+                        outbox::Note::Ask { question } => s.ask(&id, question).is_ok(),
+                        outbox::Note::Done { summary, failed } => s.done(&id, summary, failed).is_ok(),
+                    };
+                }
             }
             let a = &s.agents[i];
             let quiet = a.info.status == Status::Idle && now.saturating_sub(a.info.since) > 8000;
@@ -1191,6 +1228,11 @@ fn launch(d: &D, id: &str) -> Result<()> {
     }
     if reports {
         other_args(&mut cmd, &info, run, &config, &program)?;
+        // 없어도 샌드박스 밖에서는 데몬에 바로 접속한다.
+        let dir = outbox::dir(&d.home, &info.id);
+        if outbox::reset(&dir).is_ok() {
+            cmd.env(outbox::ENV, dir);
+        }
     } else if !shell {
         claude_args(d, &mut cmd, &info, run, &config)?;
     }
@@ -1942,11 +1984,7 @@ fn handle(d: &D, req: Request) -> Result<Value> {
         }
         Op::Ask { question } => {
             let me = caller()?;
-            let id = d.update(|s| -> Result<u64> {
-                let info = s.find(me)?.info.clone();
-                let to = s.coordinator(&info);
-                Ok(s.push(me, &to, Kind::Question, question))
-            })?;
+            let id = d.update(|s| s.ask(me, question))?;
             json!({ "message": id })
         }
         Op::Reply { id, body } => {
@@ -1974,21 +2012,7 @@ fn handle(d: &D, req: Request) -> Result<Value> {
         }
         Op::Done { summary, failed } => {
             let me = caller()?;
-            d.update(|s| -> Result<()> {
-                let a = s.find(me)?;
-                if !a.info.task_open {
-                    bail!("{}", t!("보고할 작업이 없거나 이미 보고함"));
-                }
-                a.info.task_open = false;
-                let info = a.info.clone();
-                let to = s.coordinator(&info);
-                let result = if failed { t!("실패") } else { t!("성공") };
-                let branch = s.find_space(&info.space).ok().and_then(|x| x.branch.clone());
-                let branch = branch.map(|b| tr!("\n브랜치: {0}", b)).unwrap_or_default();
-                let body = tr!("결과: {0}\n{1}\n폴더: {2}{3}", result, summary, info.cwd.display(), branch);
-                s.push(me, &to, Kind::Done, body);
-                Ok(())
-            })?;
+            d.update(|s| s.done(me, summary, failed))?;
             Value::Null
         }
         Op::Read { agent, lines } => {

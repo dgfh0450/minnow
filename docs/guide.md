@@ -52,7 +52,7 @@ Mac은 `scripts/bundle-mac.sh`로 `target/release/minnow.app`을 만들어 연�
 | G | 작업 (GitHub 이슈와 PR) | R / M | PR 확인 / 메모 |
 | Y | Git 그래프 | S | 터미널에서 찾기 (파일을 보고 있으면 파일에서. Mac은 파일 저장이 먼저) |
 
-터미널 밖에서는 `Ctrl+P`로도 파일 빨리 열기가 뜬다. `Ctrl+,`(Mac은 `⌘,`)는 설정, `Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
+`Ctrl` + `+` `-` `0`(Mac은 `⌘`)은 크기를 바꾼다. 터미널이나 편집기에서는 글자, 그 밖에서는 화면 전체다. 터미널 밖에서는 `Ctrl+P`로도 파일 빨리 열기가 뜬다. `Ctrl+,`(Mac은 `⌘,`)는 설정, `Ctrl+Tab`은 탭 전환, `Shift+Enter`는 줄바꿈이다. 파일을 끌어다 놓으면 경로가 들어간다.
 
 새 작업 창의 이름 칸에 이름, 이슈·PR 번호, 검색어, GitHub 주소, 브랜치를 넣으면 후보가 나오고, 고르면 바로 만들어진다 (`Shift`+클릭은 고르기만).
 `gh`는 이 칸에 입력했을 때와 GitHub 탭을 눌렀을 때, 그리고 작업 화면에서만 부른다. 다른 저장소(fork)에서 온 PR은 파일 복사, 설치, 셋업 스크립트를 건너뛴다.
@@ -129,6 +129,8 @@ Codex와 Antigravity는 터미널로 보내는 상태 신호(OSC 7501)를 읽으
 | `minnow lang [system\|ko\|en]` | 표시 언어 |
 | `minnow config [키 값]` / `mem` / `shutdown [--force]` | 설정 / 메모리 / 데몬 종료 |
 
+Codex처럼 명령을 샌드박스에서 돌리는 에이전트는 데몬에 접속하지 못한다. `ask`와 `worker-done`은 파일로 남기고, 턴이 끝나면 데몬이 읽어 전달한다. 다른 명령은 샌드박스 밖에서만 된다.
+
 에이전트에게 "worker로 나눠서 해 줘"라고 하면 스스로 `minnow guide`를 읽고 위 명령을 쓴다.
 
 ## worktree
@@ -176,6 +178,7 @@ Codex와 Antigravity는 터미널로 보내는 상태 신호(OSC 7501)를 읽으
 - `files.rs` 파일 목록, 내용 검색(`git grep`), 만들기·이름 바꾸기·지우기
 - `usage.rs` 탭별 메모리와 포트, `project.rs` 고른 폴더 살피기와 복제
 - `app/web/settings.ts` 설정 페이지, `activity.ts` 활동 패널, `project.ts` 프로젝트 추가, `usage.ts` 메모리와 포트 목록
+- `outbox.rs` 샌드박스 안의 에이전트가 남긴 질문과 보고
 - `agents.rs`와 `app/web/agents.ts` 에이전트 찾기, 모델 목록, 실행 인자, 고르는 화면
 - `sessions.rs` Claude 대화 기록 읽기와 검색, 탭 제목
 - `lang.rs`와 `app/web/lang.ts` 표시 언어, `locales/` 번역

@@ -471,7 +471,7 @@ mod tests {
         let mut r = start("working");
         assert!(r.at(100, agent("idle", 2), None, ALL).is_empty());
         let acts = r.at(1700, agent("idle", 2), None, ALL);
-        let note = Note { tag: "a1".into(), title: "shop / 쿠폰 <오류> - Claude 작업 완료".into(), body: "합계 수정: 끝 합계 total을 고침".into() };
+        let note = Note { tag: "a1".into(), title: format!("shop / 쿠폰 <오류> - Claude {}", t!("작업 완료")), body: "합계 수정: 끝 합계 total을 고침".into() };
         assert_eq!(acts, [Act::Show(note)]);
         assert!(r.at(5000, agent("idle", 2), None, ALL).is_empty());
         // 창에서 그 worktree를 보면 치운다.
@@ -511,7 +511,7 @@ mod tests {
         let mut r = start("working");
         r.at(100, agent("needs_approval", 2), Some("w2"), ALL);
         let acts = r.at(1700, agent("needs_approval", 2), Some("w2"), ALL);
-        assert!(matches!(&acts[..], [Act::Show(n)] if n.title.ends_with("확인 필요") && n.body == "합계 수정"), "{acts:?}");
+        assert!(matches!(&acts[..], [Act::Show(n)] if n.title.ends_with(t!("확인 필요")) && n.body == "합계 수정"), "{acts:?}");
         assert_eq!(r.at(1800, agent("working", 3), None, ALL), [Act::Clear("a1".into())]);
     }
 
@@ -522,7 +522,7 @@ mod tests {
         let msg = || serde_json::from_value(serde_json::json!({ "id": 1, "from": "a1", "to": "user", "kind": "question", "body": "어느\n쪽?", "at": 0, "delivery": "queued", "answered": false })).ok();
         w.step(&[agent("idle", 1)], &[], 1, None, ALL, now, || unreachable!());
         let acts = w.step(&[agent("idle", 1)], &[], 2, None, ALL, now, msg);
-        assert_eq!(acts, [Act::Show(Note { tag: INBOX.into(), title: "합계 수정 - 새 메시지".into(), body: "어느 쪽?".into() })]);
+        assert_eq!(acts, [Act::Show(Note { tag: INBOX.into(), title: tr!("{0} - 새 메시지", "합계 수정"), body: "어느 쪽?".into() })]);
         assert_eq!(w.step(&[agent("idle", 1)], &[], 0, None, ALL, now, || None), [Act::Clear(INBOX.into())]);
     }
 

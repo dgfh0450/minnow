@@ -8,6 +8,7 @@ pub mod files;
 pub mod git;
 pub mod github;
 pub mod graph;
+pub mod outbox;
 pub mod panel;
 pub mod platform;
 pub mod project;
@@ -23,14 +24,17 @@ pub mod workspace;
 
 use std::{thread::sleep, time::Duration};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use proto::{Client, Space};
 
 /// 데몬에 연결하고, 없으면 띄운다.
 pub fn connect() -> Result<Client> {
     let home = platform::home()?;
-    if let Ok(s) = platform::connect(&home) {
-        return Ok(Client::new(s));
+    match platform::connect(&home) {
+        Ok(s) => return Ok(Client::new(s)),
+        // 데몬은 떠 있다. 새로 띄우려 하지 않는다.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Err(e).context(t!("데몬에 접속할 권한이 없음. 에이전트의 샌드박스 안에서는 ask와 worker-done만 쓸 수 있음")),
+        Err(_) => {}
     }
     platform::spawn_daemon(&home)?;
     for _ in 0..100 {

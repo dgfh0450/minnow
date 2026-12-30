@@ -8,6 +8,11 @@
 - The types shared by the window and the daemon are now generated from the Rust code. Changing only one side stops the build.
 - Every push to GitHub now runs checks and tests on Windows and Mac.
 - Fixed hover tooltips in the editor, which were on although they were meant to be off.
+- The dashboard now shows each agent and terminal instead of each worktree. Select one to open that tab. You can also group them by worktree.
+- Use `Ctrl` (`⌘` on Mac) with `+`, `-`, or `0` to change size. In the terminal or editor it changes the text, and elsewhere it scales the whole interface. You can also change both in Settings under Appearance.
+- Fixed questions and reports from Codex workers never arriving because Codex's sandbox blocked them.
+- Removed the "Preview" label from Codex and Antigravity.
+- Added a little space between the agent and terminal rows in the left cards.
 - Fixed possible errors when opening the menu of a tab or worktree that had already gone.
 - Building from source now needs Node 26 LTS. People who use the installer don't need it.
 

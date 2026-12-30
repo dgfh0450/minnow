@@ -45,6 +45,7 @@ interface Window {
   __TAURI__: {
     core: { invoke<K extends keyof Commands>(cmd: K, ...args: Args<K>): Promise<Commands[K][1]>; Channel: new <T>() => Channel<T> };
     window: { getCurrentWindow(): AppWindow };
+    webview: { getCurrentWebview(): { setZoom(scale: number): Promise<void> } };
     app: { getVersion(): Promise<string> };
     event: { listen<K extends keyof AppEvents>(name: K, run: (e: { payload: AppEvents[K] }) => void): Promise<Unlisten> };
   };

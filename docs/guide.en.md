@@ -52,7 +52,7 @@ Shortcuts use `Ctrl+Shift` on Windows and `Cmd` on a Mac. The `?` at the bottom 
 | G | Tasks (GitHub issues and PRs) | R / M | Check PR / note |
 | Y | Git graph | S | Find in terminal (or in the file you are viewing. On a Mac, saving the file comes first) |
 
-Outside the terminal, `Ctrl+P` also opens quick open. `Ctrl+,` (`⌘,` on a Mac) opens Settings, `Ctrl+Tab` switches tabs, and `Shift+Enter` adds a new line. Drop a file on the window to insert its path.
+`Ctrl` (`⌘` on Mac) with `+`, `-`, or `0` changes size: the text in the terminal or editor, and the whole interface elsewhere. Outside the terminal, `Ctrl+P` also opens quick open. `Ctrl+,` (`⌘,` on a Mac) opens Settings, `Ctrl+Tab` switches tabs, and `Shift+Enter` adds a new line. Drop a file on the window to insert its path.
 
 In the new workspace dialog, type a name, an issue or PR number, a search term, a GitHub address, or a branch into the name field to see matches. Picking one creates the workspace right away (`Shift`+click only selects it).
 `gh` is called only when you type in this field, choose the GitHub tab, or use the Tasks page. For a PR from another repository (a fork), copying files, installing, and the setup script are skipped.
@@ -129,6 +129,8 @@ Claude picks the names, so new worktrees get temporary names if you don't use Cl
 | `minnow lang [system\|ko\|en]` | Display language |
 | `minnow config [key value]` / `mem` / `shutdown [--force]` | Settings / memory / stop the daemon |
 
+Agents that run commands in a sandbox, such as Codex, can't connect to the daemon. `ask` and `worker-done` leave a file instead, and the daemon delivers it when the turn ends. Other commands only work outside the sandbox.
+
 Tell an agent to "split this up among workers" and it reads `minnow guide` and uses these commands on its own.
 
 ## Worktrees
@@ -175,6 +177,7 @@ The build limit works by telling agents to use `minnow run`, so builds an agent 
 - `files.rs` file list, content search (`git grep`), create, rename, delete
 - `usage.rs` memory and ports per tab, `project.rs` inspecting folders and cloning
 - `app/web/settings.ts` Settings page, `activity.ts` Activity panel, `project.ts` adding projects, `usage.ts` memory and port lists
+- `outbox.rs` questions and reports left by sandboxed agents
 - `agents.rs` and `app/web/agents.ts` finding agents, model lists, launch arguments, and the picker
 - `sessions.rs` reading and searching Claude conversations, tab titles
 - `lang.rs` and `app/web/lang.ts` display language, `locales/` translations

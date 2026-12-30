@@ -589,31 +589,38 @@ function drawCenter() {
 
 function drawPage() { PageFind.changed(); if (st.board === 'settings') part($('doc'), ['settings'], () => []); else if (st.board === 'tasks') drawTasks(); else if (st.board === 'cleanup') drawCleanup(); else if (st.board) drawBoard(); }
 // 대시보드에서 고른 묶기, 정렬, 필터. 왼쪽 목록의 것과 따로 기억한다.
-interface BoardOpts { group: 'project' | 'state' | 'none'; sort: 'smart' | 'recent' | 'name'; state: string; project: string }
+interface BoardOpts { group: 'project' | 'space' | 'state' | 'none'; sort: 'smart' | 'recent' | 'name'; state: string; project: string }
 const board: BoardOpts = { group: 'project', sort: 'smart', state: '', project: '', ...load<Partial<BoardOpts>>('boardOpts', {}) };
 const setBoard = (change: Partial<BoardOpts>) => { Object.assign(board, change); store('boardOpts', board); drawBoard(); };
 let boardOrder: string[] = [];
-const stateOf = (x: Space) => STATUS_GROUPS.find(g => g[2](x))![0];
+const BUSY: Status[] = ['working', 'preparing', 'starting', 'waiting'];
+const stateOf = (a: AgentInfo) => (calls(a) ? 'call' : BUSY.includes(a.status) ? 'busy' : a.status === 'sleeping' || a.status === 'exited' ? 'off' : 'idle');
+const BOARD_SORTS: Record<BoardOpts['sort'], (a: AgentInfo, b: AgentInfo) => number> = {
+  name: (a, b) => nameOf(a).localeCompare(nameOf(b), LANG, { numeric: true }),
+  recent: (a, b) => b.since - a.since,
+  smart: (a, b) => Number(calls(b)) - Number(calls(a)) || b.since - a.since,
+};
+/** 에이전트와 터미널마다 카드 하나를 보인다. */
 function drawBoard() {
+  const homes = new Map(st.spaces.map(x => [x.id, x])), all = st.agents.flatMap(a => { const x = homes.get(a.space); return x ? [{ a, x }] : []; });
   const roots = [...new Set(st.spaces.map(projectKey))].sort((a, b) => folderName(a).localeCompare(folderName(b), LANG));
   if (board.project && !roots.includes(board.project)) board.project = ''; // 없어진 프로젝트
-  const inside = st.spaces.filter(x => !board.project || projectKey(x) === board.project);
-  const counts: Record<string, number> = Object.fromEntries(STATUS_GROUPS.map(([k]) => [k, inside.filter(x => stateOf(x) === k).length]));
-  const spaces = inside.filter(x => !board.state || stateOf(x) === board.state).sort(SORTS[board.sort]);
+  const inside = all.filter(({ x }) => !board.project || projectKey(x) === board.project);
+  const counts: Record<string, number> = Object.fromEntries(STATUS_GROUPS.map(([k]) => [k, inside.filter(({ a }) => stateOf(a) === k).length]));
+  const tabs = inside.filter(({ a }) => !board.state || stateOf(a) === board.state).sort((p, q) => BOARD_SORTS[board.sort](p.a, q.a));
   // 누르려는 카드가 움직이지 않게, 마우스를 올려 둔 동안에는 순서를 지킨다.
-  if ($('doc').querySelector<HTMLElement>('.tile:hover') && spaces.every(x => boardOrder.includes(x.id))) spaces.sort(byOrder(boardOrder, x => x.id));
-  boardOrder = spaces.map(x => x.id);
-  const list = spaces.map(x => ({ id: x.id, title: x.title, project: project(x), root: projectKey(x), state: stateOf(x), branch: x.branch, memo: x.memo, path: x.path, pr: prLine(x),
-    agents: st.agents.filter(a => a.space === x.id).sort((a, b) => URGENT.indexOf(a.status) - URGENT.indexOf(b.status)).map(a => ({ id: a.id, name: nameOf(a), tab: a.tab, cli: a.cli, status: a.status,
-      when: ago(a.since), said: a.note || a.last_message })) }));
-  const groups: [title: string, rows: typeof list, key: string][] = board.group === 'project' ? roots.map(r => [folderName(r), list.filter(x => x.root === r), r])
+  if ($('doc').querySelector<HTMLElement>('.tile:hover') && tabs.every(({ a }) => boardOrder.includes(a.id))) tabs.sort(byOrder(boardOrder, ({ a }) => a.id));
+  boardOrder = tabs.map(({ a }) => a.id);
+  const list = tabs.map(({ a, x }) => ({ id: a.id, space: x.id, tab: a.tab, cli: a.cli, status: a.status, state: stateOf(a), name: nameOf(a), when: ago(a.since), said: a.note || a.last_message,
+    home: x.title, project: project(x), root: projectKey(x), branch: x.branch, path: x.path, memo: x.memo, pr: prLine(x) }));
+  const groups: [title: string, rows: typeof list, key: string][] = board.group === 'project' ? roots.map(r => [folderName(r), list.filter(t => t.root === r), r])
+    : board.group === 'space' ? [...new Set(list.map(t => t.space))].map(id => { const rows = list.filter(t => t.space === id); return [`${rows[0]!.project} · ${rows[0]!.home}`, rows, id]; })
     : board.group === 'state' ? STATUS_GROUPS.map(([k, t]) => [t, list.filter(x => x.state === k), k]) : [['', list, '']];
   part($('doc'), ['board', list, counts, roots, board], () => {
-    const tile = (x: (typeof list)[number]) => h('button.tile', { onclick: () => selectSpace(x.id) }, h('h3', {}, x.title),
-      h('small', {}, [x.project, x.branch].filter(Boolean).join(' · ')), h('small', {}, x.path), x.pr && h('small', {}, x.pr),
-      x.memo && h('small', { style: 'color:var(--info)' }, x.memo),
-      x.agents.map(a => h('div.a', {}, h(`span.dot.${a.status}`), h('div', {}, h('div', {}, `${a.name} `, h(`span.word.dim.${a.status}`, {}, `${LABEL[a.status]} · ${a.when}`)),
-        a.said && h('p', {}, a.said)))));
+    const tile = (t: (typeof list)[number]) => h('button.tile', { title: t.path, 'data-id': t.id, onclick: () => { selectSpace(t.space, t.tab === 'aux' ? undefined : t.id); if (t.tab === 'aux') showAux(); } },
+      h('div.tile-top', {}, kind(t), h('h3', {}, t.name), h(`span.word.${t.status}`, {}, `${LABEL[t.status]} · ${t.when}`)),
+      h('small', {}, [board.group !== 'project' && board.group !== 'space' && t.project, board.group !== 'space' && t.home, t.branch !== t.home && t.branch].filter(Boolean).join(' · ')),
+      t.pr && h('small', {}, t.pr), t.memo && h('small.memo', {}, t.memo), t.said && h('p', {}, t.said));
     const pick = (label: string, now: string, items: string[][], go: (v: string) => void) => h('label.board-pick', {}, label, h('select', { onchange: e => go(e.target.value) }, items.map(([k, t]) => h('option', { value: k, selected: k === now }, t))));
     const top = $('doc').querySelector<HTMLElement>('.scroll')?.scrollTop || 0;
     const el = h('div.scroll', {}, h('div.board-head', {}, h('h2', {}, tr('대시보드')), h('span.fill'), h('button.seg', { onclick: openCleanup }, icon('broom'), tr('worktree 정리'))),
@@ -621,10 +628,10 @@ function drawBoard() {
         h('div.choice', { role: 'group' }, ([['', tr('전체'), inside.length], ...STATUS_GROUPS.map(([k, t]) => [k, t, counts[k]])] as [string, string, number][]).map(([k, t, n]) =>
           h(`button${k === board.state ? '.on' : ''}`, { 'aria-pressed': String(k === board.state), onclick: () => setBoard({ state: k }) }, `${t} ${n}`))),
         h('span.fill'), h('div.board-picks', {}, roots.length > 1 && pick(tr('프로젝트'), board.project, [['', tr('전체')], ...roots.map(r => [r, folderName(r)])], v => setBoard({ project: v })),
-        pick(tr('묶기'), board.group, [['project', tr('프로젝트별')], ['state', tr('상태별')], ['none', tr('묶지 않음')]], v => setBoard({ group: v as BoardOpts['group'] })),
+        pick(tr('묶기'), board.group, [['project', tr('프로젝트별')], ['space', tr('worktree별')], ['state', tr('상태별')], ['none', tr('묶지 않음')]], v => setBoard({ group: v as BoardOpts['group'] })),
         pick(tr('정렬'), board.sort, [['smart', tr('확인 필요 먼저')], ['recent', tr('최근 활동')], ['name', tr('이름')]], v => setBoard({ sort: v as BoardOpts['sort'] })))),
       groups.filter(g => g[1].length).flatMap(([t, xs]) => [t && h('h4.board-group', {}, t, h('small', {}, xs.length)), h('div.board', {}, xs.map(tile))]),
-      !list.length && h('p.board-none', {}, st.spaces.length ? tr('조건에 맞는 worktree가 없습니다. ') : tr('아직 작업이 없습니다.'), st.spaces.length > 0 && h('button.btn', { onclick: () => setBoard({ state: '', project: '' }) }, tr('필터 지우기'))));
+      !list.length && h('p.board-none', {}, all.length ? tr('조건에 맞는 탭이 없습니다. ') : tr('열려 있는 에이전트와 터미널이 없습니다.'), all.length > 0 && h('button.btn', { onclick: () => setBoard({ state: '', project: '' }) }, tr('필터 지우기'))));
     requestAnimationFrame(() => { el.scrollTop = top; });
     return [el];
   });
@@ -1104,6 +1111,7 @@ async function showPr(id: string) {
 // ── 단축키 ─────────────────────────────────────────────
 
 const keyName = (k: string) => (MAC ? `⌘${k}` : `Ctrl+Shift+${k}`);
+const zoomName = MAC ? '⌘+ - 0' : 'Ctrl + - 0';
 function toggleSide() { st.sideOpen = !st.sideOpen; store('sideOpen', st.sideOpen); refresh(); }
 function togglePanel() { st.panelOpen = !st.panelOpen; store('panelOpen', st.panelOpen); refresh(); readPanel(true); }
 function showPage(page: Page) { st.board = st.board === page ? false : page; refresh(); if (!st.board && !showsDoc()) main.focus(); }
@@ -1114,6 +1122,23 @@ function fontSize(by: number) {
   Editor.fontSize();
   layout();
 }
+// 화면 전체 확대. 한 단계는 1.2의 반제곱(약 10%)이고, 터미널도 함께 커진다.
+const uiLevel = () => Math.min(5, Math.max(-3, load('uiZoom', 0)));
+const uiPercent = () => Math.round(100 * 1.2 ** uiLevel());
+const setZoom = () => { document.documentElement.style.setProperty('--ui-zoom', String(1.2 ** uiLevel())); return window.__TAURI__.webview.getCurrentWebview().setZoom(1.2 ** uiLevel()).catch(fail); };
+function zoomUi(by: number) { store('uiZoom', by ? Math.min(5, Math.max(-3, uiLevel() + by / 2)) : 0); setZoom(); }
+/** 터미널이나 편집기를 쓰는 중이면 그 글자를, 아니면 화면 전체를 키운다. */
+function zoomHere(by: number) {
+  const at = document.activeElement, text = at === main.area || at === aux.area || !!at?.closest('.monaco-editor');
+  if (text) fontSize(by); else zoomUi(by);
+  const el = $('zoom');
+  el.replaceChildren(icon('search'), h('span', {}, text ? tr('글자 크기') : tr('화면 크기')), h('b', {}, `${text ? Math.round(main.size / 14 * 100) : uiPercent()}%`));
+  el.classList.add('on');
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => el.classList.remove('on'), 1000);
+}
+let zoomTimer: number | undefined;
+const ZOOM_KEYS: Record<string, number> = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1, Digit0: 0 };
 const KEYS: [key: string, label: string, run: () => unknown][] = [
   ['N', tr('새 작업'), () => newWork()], ['T', tr('이 worktree에 에이전트 탭'), () => openTab('claude')], ['E', tr('이 worktree에 터미널 탭'), () => openTab('shell')],
   ['W', tr('탭 닫기'), () => { if (showsDoc()) closeDoc(); else closeTab(currentTab()); }],
@@ -1125,7 +1150,7 @@ const KEYS: [key: string, label: string, run: () => unknown][] = [
   ['S', tr('터미널에서 찾기 (파일을 보고 있으면 파일에서)'), findHere], ['Y', tr('Git 그래프'), () => openGraph()],
 ];
 const shortcuts = (): [keys: string, label: string][] => [...KEYS.map(([k, label]): [string, string] => [keyName(k), label]), [`${keyName('↑ ↓')}`, tr('worktree 전환')], [keyName('1-9'), tr('worktree 바로 가기')],
-    ['Ctrl+Tab', tr('탭 전환')], [keyName('+ - 0'), tr('터미널 글자 크기')], ['Shift+Enter', tr('줄바꿈')], [MAC ? '⌘,' : 'Ctrl+,', tr('설정')], [MAC ? '⌘S' : 'Ctrl+S', tr('연 파일 저장')], ['F1', tr('편집기 명령 (찾기, 바꾸기 등)')], ...(MAC ? [] : [['Ctrl+P', tr('파일 빨리 열기 (터미널 밖에서)')] as [string, string]]), [tr('클릭'), tr('터미널의 파일 경로나 웹 주소 열기 (프로그램이 마우스를 쓰면 ') + (MAC ? '⌘' : 'Ctrl') + tr('+클릭)')], [MAC ? '⌘C / ⌘V' : 'Ctrl+C / Ctrl+V', tr('고른 글 복사 / 붙여넣기')],
+    ['Ctrl+Tab', tr('탭 전환')], [zoomName, tr('글자 크기 (터미널이나 편집기 밖에서는 화면 크기)')], ['Shift+Enter', tr('줄바꿈')], [MAC ? '⌘,' : 'Ctrl+,', tr('설정')], [MAC ? '⌘S' : 'Ctrl+S', tr('연 파일 저장')], ['F1', tr('편집기 명령 (찾기, 바꾸기 등)')], ...(MAC ? [] : [['Ctrl+P', tr('파일 빨리 열기 (터미널 밖에서)')] as [string, string]]), [tr('클릭'), tr('터미널의 파일 경로나 웹 주소 열기 (프로그램이 마우스를 쓰면 ') + (MAC ? '⌘' : 'Ctrl') + tr('+클릭)')], [MAC ? '⌘C / ⌘V' : 'Ctrl+C / Ctrl+V', tr('고른 글 복사 / 붙여넣기')],
     [tr('Shift+드래그'), tr('프로그램이 마우스를 쓰는 화면에서 글 고르기')]];
 function help() {
   dialog(tr('단축키'), h('div.keys', {}, shortcuts().flatMap(([k, d]) => [h('kbd', {}, k), h('span', {}, d)])), { ok: null, cancel: tr('닫기') });
@@ -1170,11 +1195,13 @@ addEventListener('keydown', e => {
   if (e.key === 'Tab' && e.ctrlKey) {
     const ids = stripOf(st.space).map(a => a.id);
     run = () => step(ids, doc()?.id ?? currentTab()?.id ?? '', e.shiftKey ? -1 : 1, selectTab);
+  } else if (e.code in ZOOM_KEYS && !e.altKey && (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
+    stay = true;
+    run = () => zoomHere(ZOOM_KEYS[e.code]!);
   } else if (MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.altKey) {
     const ids = shownSpaces(), digit = /^Digit([1-9])$/.exec(e.code);
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') run = () => step(ids, st.space || '', e.code === 'ArrowDown' ? 1 : -1, id => selectSpace(id));
     else if (digit) run = () => { const to = ids[Number(digit[1]) - 1]; if (to) selectSpace(to); };
-    else if (e.code === 'Equal' || e.code === 'Minus' || e.code === 'Digit0') { stay = true; run = () => fontSize(e.code === 'Equal' ? 1 : e.code === 'Minus' ? -1 : 0); }
     else run = KEYS.find(k => e.code === `Key${k[0]}`)?.[2];
     // 글을 고르지 않았을 때의 Ctrl+Shift+C가 중단 신호로 가지 않게 한다.
     if (!run && !MAC && e.code === 'KeyC') run = () => { main.copy() || aux.copy(); };
@@ -1226,7 +1253,10 @@ window.__TAURI__.event.listen('tauri://drag-drop', e => {
   if (text) (document.activeElement === aux.area ? aux : main).on.paste(text + ' ');
 });
 addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest<HTMLElement>('input, textarea, .text, .code, .md')) e.preventDefault(); });
-matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { for (const t of [main, aux]) { t.measure(); t.redraw(); } layout(); });
+// 화면 배율이 바뀔 때마다 다시 잰다. 지금 배율에서 벗어나는 것만 알려 주므로 매번 새로 건다.
+function watchScale() { matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { for (const t of [main, aux]) { t.measure(); t.redraw(); } layout(); watchScale(); }, { once: true }); }
+watchScale();
+if (uiLevel()) setZoom();
 setInterval(() => { if (!document.hidden) { drawSide(); drawPage(); if (st.view === 'sessions') drawPanel(); } }, 20000);
 document.documentElement.classList.toggle('mac', MAC);
 
