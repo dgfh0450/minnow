@@ -2,6 +2,12 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.10.2 (2026-12-30)
+
+- Executables no longer contain folder paths from the computer they were built on. Features are the same as in 0.10.1.
+- The README now credits Orca, and Orca's license is included. The README is in English by default, with Korean in `README.ko.md`. It is much shorter now, and the details moved to `docs/guide.en.md`.
+- Installers are now available from GitHub Releases: https://github.com/dgfh0450/minnow/releases
+
 ## 0.10.1 (2026-12-30)
 
 - Choose an agent from the `+` next to the tabs, the `+` on a card in the left list, the card's right-click menu, or the empty screen. Select `›` to pick a model too.

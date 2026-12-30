@@ -1,16 +1,21 @@
 """Windows 배포 파일(zip과 설치 파일)을 dist에 만든다.
-사용법: cargo build --release --workspace && python scripts/package-windows.py [빌드 폴더]
+사용법: python scripts/build-release.py && python scripts/package-windows.py [빌드 폴더]
 설치 파일에는 NSIS가 필요하다 (winget install NSIS.NSIS). 다른 곳에 있으면 MAKENSIS에 경로를 넣는다.
 이미 깔린 minnow를 건드리지 않고 설치를 시험하려면 SETUP_APP에 다른 이름(예: minnow-test)을 넣는다. 그 이름의 설치 파일만 만든다."""
 import json,os,re,shutil,subprocess,sys,hashlib
 root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); rel=sys.argv[1] if len(sys.argv)>1 else os.path.join(root,"target/release")
 version=re.search(r'^version = "(.+)"',open(os.path.join(root,"Cargo.toml"),encoding="utf-8").read(),re.M)[1]; name=f"minnow-{version}-windows-x64"; out=os.path.join(root,"dist"); d=os.path.join(out,name)
+for f in ["minnow.exe","minnow-app.exe"]:
+    b=open(os.path.join(rel,f),"rb").read().lower(); h=os.path.expanduser("~").lower()
+    if any(x.encode(e) in b for x in (h,h.replace("\\","/")) for e in ("utf-8","utf-16le")): sys.exit(f"{f}에 이 컴퓨터의 폴더 경로가 있음. scripts/build-release.py로 빌드할 것")
 shutil.rmtree(d,ignore_errors=True); L=os.path.join(d,"licenses"); os.makedirs(L)
 for f in ["minnow.exe","minnow-app.exe","conpty.dll","OpenConsole.exe"]: shutil.copy2(os.path.join(rel,f),d)
-for f in ["README.md","README.en.md","CHANGELOG.md","CHANGELOG.en.md"]: shutil.copy2(os.path.join(root,f),d)
+for f in ["README.md","README.ko.md","CHANGELOG.md","CHANGELOG.en.md"]: shutil.copy2(os.path.join(root,f),d)
 shutil.copy2(os.path.join(root,"vendor/conpty/README.md"),os.path.join(L,"conpty.md")); shutil.copy2(os.path.join(root,"vendor/conpty/README.en.md"),os.path.join(L,"conpty.en.md"))
 for f in ["LICENSE","ThirdPartyNotices.txt"]: shutil.copy2(os.path.join(root,"app/ui/vendor/monaco",f),os.path.join(L,"monaco-"+f))
 for f in ["LICENSE-marked.md","LICENSE-dompurify","LICENSE-mermaid","LICENSE-highlightjs"]: shutil.copy2(os.path.join(root,"app/ui/vendor/markdown",f),L)
+shutil.copy2(os.path.join(root,"licenses/LICENSE-orca"),L)
+shutil.copy2(os.path.join(root,"LICENSE"),os.path.join(L,"LICENSE-minnow"))
 shutil.copy2(os.path.join(root,"app/ui/vendor/material-icons/LICENSE"),os.path.join(L,"LICENSE-material-icons"))
 t="x86_64-pc-windows-msvc"
 tree=subprocess.run(["cargo","tree","--workspace","--locked","-e","normal","--target",t,"--prefix","none","-f","{p}"],cwd=root,capture_output=True,text=True,encoding="utf-8",check=True).stdout

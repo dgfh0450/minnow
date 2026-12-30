@@ -1,6 +1,6 @@
 [package]
 name = "minnow-app"
-version = "0.10.1"
+version = "0.10.2"
 edition = "2024"
 publish = false
 description = "minnow 데스크톱 화면"
@@ -24,3 +24,7 @@ objc2-user-notifications = "0.3"
 
 [build-dependencies]
 tauri-build = "2"
+
+[features]
+# 배포용 빌드에서 켠다. 끄면 Tauri가 개발용으로 빌드하며 이 폴더의 경로를 실행 파일에 넣는다.
+custom-protocol = ["tauri/custom-protocol"]

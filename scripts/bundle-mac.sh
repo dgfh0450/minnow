@@ -3,7 +3,7 @@
 #   scripts/bundle-mac.sh && open target/release/minnow.app
 set -eu
 cd "$(dirname "$0")/.."
-cargo build --release --workspace
+python3 scripts/build-release.py
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 app=target/release/minnow.app
 rm -rf "$app"
