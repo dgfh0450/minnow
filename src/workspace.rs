@@ -172,8 +172,11 @@ pub fn check_location(root: &Path, dir: &Path) -> Result<()> {
         let base = p.ancestors().find(|a| a.exists()).context(t!("없는 드라이브"))?;
         Ok(base.canonicalize()?.join(p.strip_prefix(base)?))
     };
-    if dir.components().any(|c| c == Component::ParentDir) || real(dir)?.starts_with(real(root)?) {
-        bail!("{}", tr!("worktree는 저장소 바깥에 두어야 함: {0}", dir.display()));
+    if dir.components().any(|c| c == Component::ParentDir) {
+        bail!("{}", tr!("worktree 위치에 .. 경로는 쓸 수 없음: {0}", dir.display()));
+    }
+    if real(dir)? == real(root)? {
+        bail!("{}", tr!("worktree 위치는 저장소 루트와 달라야 함: {0}", dir.display()));
     }
     Ok(())
 }
@@ -236,15 +239,21 @@ mod tests {
     }
 
     #[test]
-    fn location_is_outside_repo() {
+    fn location_check() {
         let root = env::temp_dir().join(format!("minnow-loc-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
+        // 루트 자체는 안 됨
         assert!(check_location(&root, &root).is_err());
-        assert!(check_location(&root, &root.join("a/b")).is_err());
+        // 상대 경로는 안 됨
         assert!(check_location(&root, Path::new("x")).is_err());
+        // .. 는 안 됨
+        assert!(check_location(&root, &root.join("a/../b")).is_err());
+        // 저장소 옆 폴더: OK
         let mut beside = root.clone().into_os_string();
         beside.push("-worktrees");
         assert!(check_location(&root, Path::new(&beside)).is_ok());
+        // 저장소 안 하위 폴더(.worktrees 등): OK
+        assert!(check_location(&root, &root.join(".worktrees")).is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 

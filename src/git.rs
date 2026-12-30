@@ -312,9 +312,9 @@ mod tests {
         git(&repo, &["add", "."]).unwrap();
         git(&repo, &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-m", "x"]).unwrap();
 
-        let dir = base.join("저장소-worktrees");
+        let dir = repo.join(".worktrees");
         let c = create_worktree(&repo, &dir, "minnow/fix-it", None, false).unwrap();
-        assert!(c.is_new && c.path.ends_with("저장소-worktrees/fix-it") && c.base_commit.is_some());
+        assert!(c.is_new && c.path.ends_with(".worktrees/fix-it") && c.base_commit.is_some());
         let second = create_worktree(&repo, &dir, "minnow/fix-it", None, false).unwrap();
         assert!(second.branch == "minnow/fix-it-2" && second.path.ends_with("fix-it-2"));
         assert!(!create_worktree(&repo, &dir, "minnow/fix-it", None, true).unwrap().is_new);
