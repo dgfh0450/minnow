@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::{platform, proto::AgentConf, sessions, workspace};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Cli {
     #[default]
@@ -28,6 +29,7 @@ pub enum Cli {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Model {
     pub id: String,
     pub name: String,
@@ -35,6 +37,7 @@ pub struct Model {
 
 /// 화면에서 고를 수 있게 보여 주는 에이전트.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Installed {
     pub cli: Cli,
     pub name: String,

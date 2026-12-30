@@ -25,6 +25,8 @@ pub const STRIKE: u8 = 32;
 pub const HIDDEN: u8 = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TermColor"))]
 pub enum Color {
     #[default]
     None,
@@ -38,24 +40,31 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
 
 /// 모양이 같은 이어진 셀들.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Run {
     pub t: String,
     /// 두 칸짜리 글자들.
     #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<_>", optional))]
     pub wide: bool,
     /// 전체가 한 셀(결합 문자 등). 아니면 글자마다 한 셀이다.
     #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<_>", optional))]
     pub one: bool,
     #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<_>", optional))]
     pub fg: Color,
     #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<_>", optional))]
     pub bg: Color,
     #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<_>", optional))]
     pub attr: u8,
 }
 
 /// 화면에 보이는 이미지 조각. 자리표시자 방식이면 한 줄에 하나씩 나온다.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Placed {
     pub id: u32,
     pub generation: u64,
@@ -72,6 +81,7 @@ pub struct Placed {
 
 /// 자리표시자가 가리키는 배치. 바깥 터미널이 Kitty 규격이면 그대로 다시 만든다.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Virtual {
     pub id: u32,
     pub placement: u32,
@@ -81,6 +91,7 @@ pub struct Virtual {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Frame {
     pub cols: u16,
     pub lines: Vec<Vec<Run>>,
@@ -102,6 +113,7 @@ pub struct Pixels {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "TermHistory"))]
 pub struct History {
     pub rows: Vec<String>,
     /// 다음 줄로 이어지는 줄.

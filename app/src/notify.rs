@@ -24,6 +24,7 @@ pub fn mute(spaces: Vec<String>) {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "NotifySettings"))]
 pub struct Settings {
     pub on: bool,
     /// 승인이나 답이 필요할 때.

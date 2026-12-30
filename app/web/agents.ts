@@ -1,18 +1,18 @@
 // 에이전트 프로그램(Claude, Codex, Antigravity) 고르기. 무엇이 깔려 있는지는 데몬이 찾는다.
 
-const CLIS = {
+const CLIS: Record<Cli, { name: string; site: string; trial?: boolean }> = {
   claude: { name: 'Claude', site: 'https://claude.com/claude-code' },
   codex: { name: 'Codex', site: 'https://developers.openai.com/codex', trial: true },
   antigravity: { name: 'Antigravity', site: 'https://antigravity.google', trial: true },
 };
-const AG = { list: null, config: null };
-const cliOf = a => (CLIS[a?.cli] ? a.cli : 'claude');
-const cliName = a => CLIS[cliOf(a)].name;
-const cliConf = id => ({ off: false, model: '', args: '', ...AG.config?.agents?.[id] });
+const AG: { list: Installed[] | null; config: Config | null } = { list: null, config: null };
+const cliOf = (a: {cli?: Cli} | null | undefined) => (a?.cli && CLIS[a.cli] ? a.cli : 'claude');
+const cliName = (a: {cli?: Cli}) => CLIS[cliOf(a)].name;
+const cliConf = (id: Cli): AgentConf => ({ off: false, model: '', models: [], args: '', ...AG.config?.agents?.[id] });
 /** 쓸 수 있는 것. 옛 데몬이거나 아직 찾는 중이면 Claude만 있다고 본다. */
-const usable = () => { const on = (AG.list || []).filter(x => x.path && !cliConf(x.cli).off).map(x => x.cli); return on.length ? on : ['claude']; };
-const mainCli = () => (usable().includes(AG.config?.default_agent) ? AG.config.default_agent : usable()[0]);
-const modelsOf = id => AG.list?.find(x => x.cli === id)?.models || [];
+const usable = (): Cli[] => { const on = (AG.list || []).filter(x => x.path && !cliConf(x.cli).off).map(x => x.cli); return on.length ? on : ['claude']; };
+const mainCli = (): Cli => { const own = AG.config?.default_agent; return own && usable().includes(own) ? own : usable()[0]!; };
+const modelsOf = (id: Cli) => AG.list?.find(x => x.cli === id)?.models || [];
 
 async function loadAgents(ask = false) {
   try { [AG.list, AG.config] = await Promise.all([slow('agents'), slow('config', { set: null })]); } catch { return; } // 0.9.0 이전의 데몬
@@ -20,7 +20,7 @@ async function loadAgents(ask = false) {
   if (st.board === 'settings') drawSettings();
   if (ask && AG.config.agents_chosen === false && !document.querySelector('dialog')) chooseAgents();
 }
-async function setAgent(k, v) {
+async function setAgent(k: string, v: string): Promise<false | void> {
   const c = await act('config', { set: [k, String(v)] });
   if (!c) return false;
   AG.config = c;
@@ -28,25 +28,25 @@ async function setAgent(k, v) {
   refresh();
 }
 
-const modelName = (id, m) => modelsOf(id).find(x => x.id === m)?.name || m;
+const modelName = (id: Cli, m: string) => modelsOf(id).find(x => x.id === m)?.name || m;
 /** 고르는 자리에 보여 줄 모델. 설정에서 고른 것이 없으면 모두 보여 준다. */
-const pickable = id => { const own = cliConf(id).models || []; return own.length ? own.map(m => ({ id: m, name: modelName(id, m) })) : modelsOf(id); };
-const autoName = id => tr`자동 (${CLIS[id].name}가 정함)`;
+const pickable = (id: Cli) => { const own = cliConf(id).models || []; return own.length ? own.map(m => ({ id: m, name: modelName(id, m) })) : modelsOf(id); };
+const autoName = (id: Cli) => tr`자동 (${CLIS[id].name}가 정함)`;
 
 /** 모델 고르기. 목록에 없는 이름도 이미 정해 두었으면 보여 준다. */
-function modelPick(id, now, pick, list = pickable(id)) {
+function modelPick(id: Cli, now: string, pick: (v: string) => unknown, list = pickable(id)) {
   const known = !now || list.some(m => m.id === now);
   return h('select', { 'aria-label': tr`${CLIS[id].name} 모델`, onchange: e => pick(e.target.value) },
     h('option', { value: '', selected: !now }, autoName(id)), !known && h('option', { value: now, selected: true }, modelName(id, now)),
     list.map(m => h('option', { value: m.id, selected: m.id === now }, m.name)));
 }
 /** 쓸 모델을 여러 개 고르는 단추들. */
-function modelChips(id, on, pick) {
+function modelChips(id: Cli, on: string[], pick: (v: string[]) => unknown) {
   const list = [...modelsOf(id), ...on.filter(m => !modelsOf(id).some(x => x.id === m)).map(m => ({ id: m, name: m }))];
   return h('div.model-chips', { role: 'group', 'aria-label': tr`${CLIS[id].name}에서 쓸 모델` }, list.map(m => h(`button.model-chip${on.includes(m.id) ? '.on' : ''}`, { type: 'button', 'data-model': m.id, 'aria-pressed': String(on.includes(m.id)),
     onclick: () => pick(on.includes(m.id) ? on.filter(x => x !== m.id) : list.map(x => x.id).filter(x => x === m.id || on.includes(x))) }, m.name)));
 }
-const trial = id => CLIS[id].trial && h('span.trial', { title: tr('붙인 지 얼마 되지 않아 일부 기능이 다르게 동작할 수 있습니다') }, tr('시험 중'));
+const trial = (id: Cli) => CLIS[id].trial && h('span.trial', { title: tr('붙인 지 얼마 되지 않아 일부 기능이 다르게 동작할 수 있습니다') }, tr('시험 중'));
 
 /** 새 작업 창의 에이전트와 모델 칸. */
 function agentPick() {
@@ -60,47 +60,48 @@ function agentPick() {
 }
 const agentSettings = () => openSettings('agents');
 /** 에이전트를 고르는 메뉴. 고른 모델은 바로 아래에 나오고, 나머지는 ›로 고른다. `open(에이전트, 모델)`에서 모델이 null이면 기본 모델이다. */
-function agentItems(e, open, key = keyName('T')) {
-  const shut = go => () => { $('menu').hidden = true; go(); };
-  return usable().sort((a, b) => (b === mainCli()) - (a === mainCli())).flatMap((k, i) => {
-    const c = cliConf(k), more = ev => { ev.stopPropagation(); menu(e, [
-      [c.model ? tr`기본 · ${modelName(k, c.model)}` : autoName(k), () => open(k, null)], '-', ...modelsOf(k).map(m => [m.name, () => open(k, m.id)]), '-', [tr('에이전트 설정...'), agentSettings]]); };
+function agentItems(e: MouseEvent, open: (cli: Cli, model: string | null) => unknown, key = keyName('T')): MenuItem[] {
+  const shut = (go: () => unknown) => () => { $('menu').hidden = true; go(); };
+  return usable().sort((a, b) => Number(b === mainCli()) - Number(a === mainCli())).flatMap((k, i): MenuItem[] => {
+    const c = cliConf(k), more = (ev: MouseEvent) => { ev.stopPropagation(); menu(e, [
+      [c.model ? tr`기본 · ${modelName(k, c.model)}` : autoName(k), () => open(k, null)], '-', ...modelsOf(k).map((m): MenuItem => [m.name, () => open(k, m.id)]), '-', [tr('에이전트 설정...'), agentSettings]]); };
     return [h('div.menu-agent', { 'data-cli': k }, h('button', { onclick: shut(() => open(k, null)) }, h(`span.kind.${k}`, {}, icon(k)), h('span.fill', {}, CLIS[k].name, c.model && h('small', {}, ` · ${modelName(k, c.model)}`)), h('kbd', {}, i ? '' : key)),
       modelsOf(k).length > 0 && h('button.more', { title: tr`${CLIS[k].name} 모델 고르기`, 'aria-label': tr`${CLIS[k].name} 모델 고르기`, onclick: more }, icon('right'))),
       ...(c.models || []).filter(m => m !== c.model).map(m => h('button.menu-model', { 'data-model': m, onclick: shut(() => open(k, m)) }, modelName(k, m)))];
   });
 }
 /** 이 worktree에서 열 에이전트나 터미널을 고르는 메뉴. */
-const startMenu = (e, id) => menu(e, [...agentItems(e, (k, m) => { selectSpace(id); openTab('claude', '', k, m); }, ''), '-', [tr('터미널'), () => { selectSpace(id); openTab('shell'); }], '-', [tr('에이전트 설정...'), agentSettings]]);
+const startMenu = (e: MouseEvent, id: string) => menu(e, [...agentItems(e, (k, m) => { selectSpace(id); openTab('claude', '', k, m); }, ''), '-', [tr('터미널'), () => { selectSpace(id); openTab('shell'); }], '-', [tr('에이전트 설정...'), agentSettings]]);
 
 /** 처음 켰을 때 쓸 에이전트와 기본을 고른다. */
 function chooseAgents() {
-  const have = AG.list.filter(x => x.path).map(x => x.cli), on = new Set(have.filter(k => !cliConf(k).off)), models = Object.fromEntries(have.map(k => [k, cliConf(k).model])), picks = Object.fromEntries(have.map(k => [k, cliConf(k).models || []]));
-  let base = on.has(AG.config.default_agent) ? AG.config.default_agent : [...on][0];
+  const found = AG.list || [], have = found.filter(x => x.path).map(x => x.cli), on = new Set(have.filter(k => !cliConf(k).off)), models: Partial<Record<Cli, string>> = Object.fromEntries(have.map(k => [k, cliConf(k).model])), picks: Partial<Record<Cli, string[]>> = Object.fromEntries(have.map(k => [k, cliConf(k).models || []]));
+  const own = AG.config?.default_agent;
+  let base = own && on.has(own) ? own : [...on][0];
   const box = h('div.agent-list', {});
-  const draw = () => box.replaceChildren(...AG.list.map(({ cli: k, path }) => h(`div.agent-row${path ? '' : '.none'}`, { 'data-cli': k },
-    h('label.check', {}, h('input', { type: 'checkbox', checked: on.has(k), disabled: !path, onchange: e => { on[e.target.checked ? 'add' : 'delete'](k); if (!on.has(base)) base = [...on][0]; draw(); } }), icon(k), h('b', {}, CLIS[k].name), trial(k)),
+  const draw = () => box.replaceChildren(...found.map(({ cli: k, path }) => h(`div.agent-row${path ? '' : '.none'}`, { 'data-cli': k },
+    h('label.check', {}, h('input', { type: 'checkbox', checked: on.has(k), disabled: !path, onchange: e => { on[e.target.checked ? 'add' : 'delete'](k); if (!base || !on.has(base)) base = [...on][0]; draw(); } }), icon(k), h('b', {}, CLIS[k].name), trial(k)),
     h('span.fill.dim', { title: path || '' }, path ? '' : tr('설치되지 않음')),
-    path ? [modelPick(k, models[k], v => { models[k] = v; }, modelsOf(k)), h('label.check', {}, h('input', { type: 'radio', name: 'base', checked: base === k, disabled: !on.has(k), onchange: () => { base = k; } }), tr('기본'))]
+    path ? [modelPick(k, models[k] ?? '', v => { models[k] = v; }, modelsOf(k)), h('label.check', {}, h('input', { type: 'radio', name: 'base', checked: base === k, disabled: !on.has(k), onchange: () => { base = k; } }), tr('기본'))]
       : h('button.btn', { type: 'button', onclick: () => invoke('open_outside', { target: CLIS[k].site, reveal: false }).catch(fail) }, tr('설치 안내')),
-    path && on.has(k) && modelsOf(k).length > 0 && h('div.agent-models', {}, h('small', {}, tr('메뉴에 둘 모델')), modelChips(k, picks[k], v => { picks[k] = v; draw(); })))));
+    path && on.has(k) && modelsOf(k).length > 0 && h('div.agent-models', {}, h('small', {}, tr('메뉴에 둘 모델')), modelChips(k, picks[k] || [], v => { picks[k] = v; draw(); })))));
   draw();
-  const again = h('button.btn', { type: 'button', onclick: async () => { again.disabled = true; d.close(); await loadAgents(true); } }, tr('다시 찾기'));
-  const d = dialog(tr('사용할 에이전트'), [h('p.dim', {}, tr('이 PC에서 찾은 에이전트입니다. 쓸 것과 기본을 고르고, 자주 쓸 모델은 여러 개 눌러 두세요. 설정의 "에이전트"에서 언제든 바꿀 수 있습니다.')), box], { ok: tr('시작하기'), cancel: tr('나중에'), wide: true, extra: [again], submit: async () => {
+  const again: HTMLButtonElement = h('button.btn', { type: 'button', onclick: async () => { again.disabled = true; d.close(); await loadAgents(true); } }, tr('다시 찾기'));
+  const d = dialog(tr('사용할 에이전트'), [h('p.dim', {}, tr('이 PC에서 찾은 에이전트입니다. 쓸 것과 기본을 고르고, 자주 쓸 모델은 여러 개 눌러 두세요. 설정의 "에이전트"에서 언제든 바꿀 수 있습니다.')), box], { ok: tr('시작하기'), cancel: tr('나중에'), wide: true, extra: [again], submit: async (): Promise<boolean> => {
     if (!on.size) { toast(tr('하나 이상 고르세요'), true); return false; }
     for (const k of have) {
-      if (await setAgent(k, on.has(k) ? 'on' : 'off') === false || await setAgent(`${k}-model`, models[k]) === false || await setAgent(`${k}-models`, picks[k].join(',')) === false) return false;
+      if (await setAgent(k, on.has(k) ? 'on' : 'off') === false || await setAgent(`${k}-model`, models[k] ?? '') === false || await setAgent(`${k}-models`, (picks[k] || []).join(',')) === false) return false;
     }
-    return await setAgent('default-agent', base) !== false && await setAgent('agents-chosen', 'on') !== false;
+    return await setAgent('default-agent', base || 'claude') !== false && await setAgent('agents-chosen', 'on') !== false;
   } });
 }
 
 /** 설정의 "에이전트" 쪽에 들어가는 묶음. */
-function agentGroups() {
+function agentGroups(): SettingGroup[] {
   if (!AG.list || !AG.config) return [['', [{ id: 'agents-old', label: tr('사용할 에이전트'), desc: tr('데몬을 새 버전으로 다시 켜면 쓸 수 있습니다.'), words: 'codex gpt antigravity gemini', make: () => h('span.dim', {}, tr('사용 불가')) }]]];
   const main = [{ id: 'default-agent', label: tr('기본 에이전트'), desc: tr('새 탭과 새 작업에서 먼저 골라져 있습니다.'), words: 'claude codex gpt antigravity gemini agent', make: () => seg(mainCli(), Object.fromEntries(usable().map(k => [k, CLIS[k].name])), k => setAgent('default-agent', k).then(() => drawSettings())) },
-    { id: 'agents-find', label: tr('설치된 에이전트 찾기'), desc: tr('방금 설치했다면 다시 찾아 보세요.'), words: tr('설치 추가'), make: () => h('button.btn', { onclick: async e => { e.target.disabled = true; await loadAgents(); drawSettings(); } }, tr('다시 찾기')) }];
-  return [['', main], ...AG.list.map(({ cli: k, path }) => {
+    { id: 'agents-find', label: tr('설치된 에이전트 찾기'), desc: tr('방금 설치했다면 다시 찾아 보세요.'), words: tr('설치 추가'), make: () => h('button.btn', { onclick: async e => { e.currentTarget.disabled = true; await loadAgents(); drawSettings(); } }, tr('다시 찾기')) }];
+  return [['', main], ...AG.list.map(({ cli: k, path }): SettingGroup => {
     const c = cliConf(k), words = { claude: 'claude anthropic opus sonnet haiku', codex: 'codex gpt openai chatgpt', antigravity: 'antigravity agy gemini google' }[k], name = CLIS[k].name;
     if (!path) return [name, [{ id: `${k}-none`, label: tr`${name} 사용`, desc: tr('이 PC에서 찾지 못했습니다. 설치한 뒤 다시 찾아 보세요.'), words, make: () => h('button.btn', { onclick: () => invoke('open_outside', { target: CLIS[k].site, reveal: false }).catch(fail) }, tr('설치 안내')) }]];
     const only = usable().length === 1 && !c.off;

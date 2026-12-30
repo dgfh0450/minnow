@@ -17,6 +17,7 @@ const MAX_FILES: usize = 50_000;
 const MAX_HITS: usize = 2000;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Files {
     /// root에서의 경로. 구분자는 `/`.
     pub list: Vec<String>,
@@ -62,10 +63,12 @@ fn walk(dir: &Path, at: &str, out: &mut Vec<String>) {
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct Find {
     pub text: String,
     /// 이 폴더 안에서만. root에서의 경로.
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub folder: Option<String>,
     pub case: bool,
     pub word: bool,
@@ -73,6 +76,8 @@ pub struct Find {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FoundLine"))]
 pub struct Hit {
     pub path: String,
     pub line: usize,
@@ -82,6 +87,7 @@ pub struct Hit {
 }
 
 #[derive(Debug, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Found {
     pub hits: Vec<Hit>,
     pub more: bool,

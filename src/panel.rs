@@ -16,6 +16,7 @@ const MAX_IMAGE: u64 = 30 * 1024 * 1024;
 const MAX_COUNT: u64 = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,
@@ -66,6 +67,7 @@ pub fn tree(root: &Path, open: &HashSet<PathBuf>) -> Vec<Entry> {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Change {
     /// 저장소 루트에서의 경로. 구분자는 `/`.
     pub path: String,
@@ -76,6 +78,7 @@ pub struct Change {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Changes {
     pub root: PathBuf,
     pub branch: Option<String>,
@@ -125,6 +128,8 @@ pub fn changes(cwd: &Path, base: Option<&str>) -> Result<Changes> {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TextFile"))]
 pub struct File {
     pub text: String,
     /// 저장할 때 그사이 바뀌었는지 알아보는 값.
@@ -135,6 +140,8 @@ pub struct File {
 
 /// 파일을 눌렀을 때 뷰어에 보여 줄 것. 읽지 못하면 오류로 돌려준다.
 #[derive(Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FileView"))]
 #[serde(tag = "show", rename_all = "lowercase")]
 pub enum View {
     Text(File),

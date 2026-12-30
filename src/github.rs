@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::{platform, workspace};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Pr {
     pub number: u64,
     pub title: String,
@@ -91,6 +92,7 @@ pub fn issue(cwd: &Path, number: u64) -> Result<Issue> {
 
 /// 새 worktree를 만들 때 고르는 이슈나 PR.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Item {
     pub number: u64,
     pub title: String,
@@ -149,6 +151,7 @@ pub fn search(cwd: &Path, query: &str) -> Result<Vec<Item>> {
 
 /// 작업 화면의 한 줄.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Task {
     #[serde(flatten)]
     pub item: Item,
@@ -217,6 +220,8 @@ pub fn tasks(cwd: &Path, pr: bool, state: &str, filter: &str, limit: usize) -> R
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "TaskDetail"))]
 pub struct Detail {
     pub task: Task,
     pub body: String,

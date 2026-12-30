@@ -20,6 +20,7 @@ pub fn now_ms() -> u64 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Preparing,
@@ -58,6 +59,7 @@ impl Status {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Tab {
     /// 에이전트 탭. 어떤 프로그램인지는 `AgentInfo::cli`에 있다.
@@ -70,6 +72,7 @@ pub enum Tab {
 
 /// 작업 폴더 하나. 대개 worktree이며 탭 여러 개와 보조 터미널 하나를 가진다.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Space {
     pub id: String,
     pub title: String,
@@ -96,6 +99,7 @@ pub struct Space {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Project {
     pub worktrees: PathBuf,
     /// 새 worktree마다 돌릴 스크립트. 여러 줄일 수 있다.
@@ -120,6 +124,7 @@ fn yes() -> bool {
 
 /// 새 worktree에서 설정(자동 설치와 셋업 스크립트)을 돌릴지.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum When {
     #[default]
@@ -130,12 +135,15 @@ pub enum When {
 
 /// 왼쪽 목록에 보일 프로젝트. 워크스페이스가 없어도 나온다.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProjectRef {
     pub root: String,
     pub folder: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
 pub struct ProjectSet {
     pub worktrees: Option<PathBuf>,
     /// 빈 문자열이면 지운다.
@@ -148,10 +156,12 @@ pub struct ProjectSet {
     pub copy: Option<Vec<String>>,
     /// Git 저장소가 아닌 폴더를 그대로 등록한다.
     #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>"))]
     pub folder: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentInfo {
     pub id: String,
     pub name: String,
@@ -210,6 +220,7 @@ impl AgentInfo {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Task,
@@ -221,6 +232,7 @@ pub enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Delivery {
     Queued,
@@ -229,6 +241,7 @@ pub enum Delivery {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Message {
     pub id: u64,
     pub from: String,
@@ -242,6 +255,8 @@ pub struct Message {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
 pub struct NewAgent {
     pub cwd: PathBuf,
     pub tab: Tab,
@@ -276,6 +291,8 @@ pub struct NewAgent {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
 pub struct HookEvent {
     pub name: String,
     pub session_id: Option<String>,
@@ -296,6 +313,7 @@ pub struct HookEvent {
 
 /// 에이전트 프로그램마다 따로 두는 설정.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct AgentConf {
     /// 쓰지 않기로 했는지.
@@ -309,6 +327,7 @@ pub struct AgentConf {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(default)]
 pub struct Config {
     /// 이만큼 쉬면 재운다. 0이면 재우지 않는다.
@@ -365,6 +384,7 @@ impl Default for Config {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Mark {
     Read,
@@ -373,6 +393,8 @@ pub enum Mark {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(optional_fields = nullable))]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
     Ping,
@@ -450,12 +472,14 @@ pub enum Response {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ScreenData {
     pub agent: String,
     pub frame: Frame,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Snapshot {
     /// 데몬의 버전. 창만 새 버전일 때 알아챈다.
     #[serde(default)]

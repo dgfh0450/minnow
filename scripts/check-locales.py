@@ -94,7 +94,7 @@ def js(path):
 
 
 def rust(path):
-    s = path.read_text(encoding="utf-8").split("#[cfg(test)]\nmod")[0]
+    s = path.read_text(encoding="utf-8").split("#[cfg(test)]\nmod tests")[0]
     token = re.compile(r'//[^\n]*|\'(?:\\.[^\']*|[^\\\'])\'|r(#*)".*?"\1|"((?:[^"\\]|\\.)*)"', re.S)
     for m in token.finditer(s):
         if m[2] is None:
@@ -107,12 +107,13 @@ def rust(path):
             bare.append((where, text))
 
 
-for p in sorted((ROOT / "app/ui").glob("*.js")):
+for p in sorted((ROOT / "app/web").glob("*.ts")):
     js(p)
 for a in re.findall(r'(?:placeholder|aria-label)="([^"]*)"', (ROOT / "app/ui/index.html").read_text(encoding="utf-8")):
     use(a, "app/ui/index.html")
 for p in sorted([*(ROOT / "src").glob("*.rs"), *(ROOT / "app/src").glob("*.rs")]):
-    rust(p)
+    if p.name != "api.rs":  # 시험에서만 쓰는 파일
+        rust(p)
 # clap 도움말은 src/main.rs의 문서 주석이다. 빠졌는지는 help.rs의 시험이 본다.
 docs = [" ".join(x.strip()[4:] for x in m[0].strip().split("\n")).rstrip(".") for m in re.finditer(r"(?: *///[^\n]*\n)+", (ROOT / "src/main.rs").read_text(encoding="utf-8"))]
 

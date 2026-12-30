@@ -1,6 +1,8 @@
 //! 데스크톱 창. 데몬이 보내는 스냅샷을 화면(ui/)에 넘기고, 화면의 요청을 데몬에 전한다.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(test)]
+mod api;
 mod notify;
 
 use std::{
@@ -20,7 +22,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime::spawn_blocking, ipc::Channel};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
-type Answer = Result<Value, String>;
+type Answer<T = Value> = Result<T, String>;
 
 #[derive(Default)]
 struct App {
@@ -42,7 +44,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn answer(r: Result<Value>) -> Answer {
+fn answer<T>(r: Result<T>) -> Answer<T> {
     r.map_err(|e| format!("{e:#}"))
 }
 
@@ -74,7 +76,7 @@ async fn call_slow(op: Op) -> Answer {
     background(move || connect()?.call(op)).await
 }
 
-async fn background(f: impl FnOnce() -> Result<Value> + Send + 'static) -> Answer {
+async fn background<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Answer<T> {
     spawn_blocking(move || answer(f())).await.map_err(|e| e.to_string())?
 }
 
@@ -111,8 +113,8 @@ fn notify_set(app: State<App>, set: notify::Settings, muted: Vec<String>) {
 }
 
 #[tauri::command]
-async fn notify_test(sound: bool) -> Answer {
-    background(move || notify::test(sound).map(|()| Value::Null)).await
+async fn notify_test(sound: bool) -> Answer<()> {
+    background(move || notify::test(sound)).await
 }
 
 /// 바뀔 때마다 스냅샷을 보낸다. 끊기면 `{"lost": 이유}`를 보내고 끝난다.
@@ -153,23 +155,23 @@ fn watch(handle: AppHandle, app: State<App>, out: Channel<Value>) {
 }
 
 #[tauri::command]
-async fn tree(root: PathBuf, open: HashSet<PathBuf>) -> Answer {
-    background(move || Ok(serde_json::to_value(panel::tree(&root, &open))?)).await
+async fn tree(root: PathBuf, open: HashSet<PathBuf>) -> Answer<Vec<panel::Entry>> {
+    background(move || Ok(panel::tree(&root, &open))).await
 }
 
 #[tauri::command]
-async fn changes(cwd: PathBuf, base: Option<String>) -> Answer {
-    background(move || Ok(serde_json::to_value(panel::changes(&cwd, base.as_deref())?)?)).await
+async fn changes(cwd: PathBuf, base: Option<String>) -> Answer<panel::Changes> {
+    background(move || panel::changes(&cwd, base.as_deref())).await
 }
 
 #[tauri::command]
-async fn read_file(path: PathBuf) -> Answer {
-    background(move || Ok(serde_json::to_value(panel::view(&path)?)?)).await
+async fn read_file(path: PathBuf) -> Answer<panel::View> {
+    background(move || panel::view(&path)).await
 }
 
 #[tauri::command]
-async fn read_sheet(path: PathBuf, at: Option<usize>) -> Answer {
-    background(move || Ok(serde_json::to_value(sheet::read(&path, at)?)?)).await
+async fn read_sheet(path: PathBuf, at: Option<usize>) -> Answer<sheet::Sheet> {
+    background(move || sheet::read(&path, at)).await
 }
 
 /// 그림은 JSON으로 바꾸지 않고 바이트 그대로 보낸다.
@@ -180,154 +182,150 @@ async fn read_image(path: PathBuf) -> Result<tauri::ipc::Response, String> {
 }
 
 #[tauri::command]
-async fn sessions(limit: usize) -> Answer {
-    background(move || Ok(serde_json::to_value(sessions::list(limit)?)?)).await
+async fn sessions(limit: usize) -> Answer<sessions::Listing> {
+    background(move || sessions::list(limit)).await
 }
 
 #[tauri::command]
-async fn search_sessions(query: String, limit: usize) -> Answer {
-    background(move || Ok(serde_json::to_value(sessions::search(&query, limit)?)?)).await
+async fn search_sessions(query: String, limit: usize) -> Answer<Vec<sessions::Hit>> {
+    background(move || sessions::search(&query, limit)).await
 }
 
 #[tauri::command]
-async fn delete_session(path: PathBuf) -> Answer {
-    background(move || sessions::delete(&path).map(|()| Value::Null)).await
+async fn delete_session(path: PathBuf) -> Answer<()> {
+    background(move || sessions::delete(&path)).await
 }
 
 #[tauri::command]
-async fn branches(cwd: PathBuf) -> Answer {
-    background(move || Ok(serde_json::to_value(git::branches(&cwd)?)?)).await
+async fn branches(cwd: PathBuf) -> Answer<Vec<git::Branch>> {
+    background(move || git::branches(&cwd)).await
 }
 
 /// 창이 보일 때만 화면이 부른다.
 #[tauri::command]
-async fn memory() -> Answer {
-    background(move || json(usage::memory(&mut minnow::attach()?)?)).await
+async fn memory() -> Answer<usage::Usage> {
+    background(move || usage::memory(&mut minnow::attach()?)).await
 }
 
 #[tauri::command]
-async fn ports() -> Answer {
-    background(move || json(usage::ports(&mut minnow::attach()?)?)).await
+async fn ports() -> Answer<Vec<usage::Port>> {
+    background(move || usage::ports(&mut minnow::attach()?)).await
 }
 
 #[tauri::command]
-async fn stop_port(agent: String, pid: u32, port: u16) -> Answer {
-    background(move || json(usage::stop_port(&mut minnow::attach()?, &agent, pid, port)?)).await
-}
-
-fn json(v: impl serde::Serialize) -> Result<Value> {
-    Ok(serde_json::to_value(v)?)
+async fn stop_port(agent: String, pid: u32, port: u16) -> Answer<()> {
+    background(move || usage::stop_port(&mut minnow::attach()?, &agent, pid, port)).await
 }
 
 #[tauri::command]
-async fn list_files(root: PathBuf) -> Answer {
-    background(move || json(files::files(&root))).await
+async fn list_files(root: PathBuf) -> Answer<files::Files> {
+    background(move || Ok(files::files(&root))).await
 }
 
 #[tauri::command]
-async fn grep(root: PathBuf, find: files::Find) -> Answer {
-    background(move || json(files::grep(&root, &find)?)).await
+async fn grep(root: PathBuf, find: files::Find) -> Answer<files::Found> {
+    background(move || files::grep(&root, &find)).await
 }
 
 #[tauri::command]
-async fn create_path(root: PathBuf, dir: PathBuf, name: String, folder: bool) -> Answer {
-    background(move || json(files::create(&root, &dir, &name, folder)?)).await
+async fn create_path(root: PathBuf, dir: PathBuf, name: String, folder: bool) -> Answer<PathBuf> {
+    background(move || files::create(&root, &dir, &name, folder)).await
 }
 
 #[tauri::command]
-async fn rename_path(root: PathBuf, path: PathBuf, name: String) -> Answer {
-    background(move || json(files::rename(&root, &path, &name)?)).await
+async fn rename_path(root: PathBuf, path: PathBuf, name: String) -> Answer<PathBuf> {
+    background(move || files::rename(&root, &path, &name)).await
 }
 
 #[tauri::command]
-async fn duplicate_path(root: PathBuf, path: PathBuf) -> Answer {
-    background(move || json(files::duplicate(&root, &path)?)).await
+async fn duplicate_path(root: PathBuf, path: PathBuf) -> Answer<PathBuf> {
+    background(move || files::duplicate(&root, &path)).await
 }
 
 #[tauri::command]
-async fn remove_path(root: PathBuf, path: PathBuf, forever: bool) -> Answer {
-    background(move || json(files::remove(&root, &path, forever)?)).await
+async fn remove_path(root: PathBuf, path: PathBuf, forever: bool) -> Answer<()> {
+    background(move || files::remove(&root, &path, forever)).await
 }
 
 #[tauri::command]
-async fn resolve_path(bases: Vec<PathBuf>, names: Vec<String>) -> Answer {
-    background(move || json(files::resolve(&bases, &names))).await
+async fn resolve_path(bases: Vec<PathBuf>, names: Vec<String>) -> Answer<Option<PathBuf>> {
+    background(move || Ok(files::resolve(&bases, &names))).await
 }
 
 /// 작업 화면을 열거나 새로 고쳤을 때만 부른다.
 #[tauri::command]
-async fn tasks(cwd: PathBuf, pr: bool, state: String, filter: String, limit: usize) -> Answer {
-    background(move || json(github::tasks(&cwd, pr, &state, &filter, limit)?)).await
+async fn tasks(cwd: PathBuf, pr: bool, state: String, filter: String, limit: usize) -> Answer<Vec<github::Task>> {
+    background(move || github::tasks(&cwd, pr, &state, &filter, limit)).await
 }
 
 #[tauri::command]
-async fn task_detail(cwd: PathBuf, pr: bool, number: u64) -> Answer {
-    background(move || json(github::detail(&cwd, pr, number)?)).await
+async fn task_detail(cwd: PathBuf, pr: bool, number: u64) -> Answer<github::Detail> {
+    background(move || github::detail(&cwd, pr, number)).await
 }
 
 /// 사용자가 새 작업 창에 입력했을 때만 부른다.
 #[tauri::command]
-async fn search_github(cwd: PathBuf, query: String) -> Answer {
-    background(move || Ok(serde_json::to_value(github::search(&cwd, &query)?)?)).await
+async fn search_github(cwd: PathBuf, query: String) -> Answer<Vec<github::Item>> {
+    background(move || github::search(&cwd, &query)).await
 }
 
 #[tauri::command]
-async fn open_outside(target: String, reveal: bool) -> Answer {
-    background(move || platform::open_outside(&target, reveal).map(|()| Value::Null)).await
+async fn open_outside(target: String, reveal: bool) -> Answer<()> {
+    background(move || platform::open_outside(&target, reveal)).await
 }
 
 #[tauri::command]
-async fn disk_version(path: PathBuf) -> Answer {
-    background(move || Ok(panel::disk_version(&path)?.into())).await
+async fn disk_version(path: PathBuf) -> Answer<Option<String>> {
+    background(move || panel::disk_version(&path)).await
 }
 
 #[tauri::command]
-async fn save_file(path: PathBuf, text: String, known: Option<String>) -> Answer {
-    background(move || Ok(panel::save(&path, &text, known.as_deref())?.into())).await
+async fn save_file(path: PathBuf, text: String, known: Option<String>) -> Answer<String> {
+    background(move || panel::save(&path, &text, known.as_deref())).await
 }
 
 #[tauri::command]
-async fn original(path: PathBuf, base: Option<String>) -> Answer {
-    background(move || Ok(panel::original(&path, base.as_deref())?.into())).await
+async fn original(path: PathBuf, base: Option<String>) -> Answer<String> {
+    background(move || panel::original(&path, base.as_deref())).await
 }
 
 /// `known`과 같은 상태면 null.
 #[tauri::command]
-async fn git_graph(cwd: PathBuf, pick: graph::Pick, skip: usize, limit: usize, known: Option<String>) -> Answer {
-    background(move || json(graph::log(&cwd, &pick, skip, limit, known.as_deref())?)).await
+async fn git_graph(cwd: PathBuf, pick: graph::Pick, skip: usize, limit: usize, known: Option<String>) -> Answer<Option<graph::Graph>> {
+    background(move || graph::log(&cwd, &pick, skip, limit, known.as_deref())).await
 }
 
 #[tauri::command]
-async fn git_commit(cwd: PathBuf, id: String) -> Answer {
-    background(move || json(graph::detail(&cwd, &id)?)).await
+async fn git_commit(cwd: PathBuf, id: String) -> Answer<graph::Detail> {
+    background(move || graph::detail(&cwd, &id)).await
 }
 
 #[tauri::command]
-async fn git_commit_diff(cwd: PathBuf, id: String) -> Answer {
-    background(move || json(graph::diff(&cwd, &id)?)).await
+async fn git_commit_diff(cwd: PathBuf, id: String) -> Answer<Vec<git::DiffLine>> {
+    background(move || graph::diff(&cwd, &id)).await
 }
 
 #[tauri::command]
-async fn tidy_text(root: PathBuf, path: PathBuf, text: String) -> Answer {
-    background(move || json(tidy::tidy(&root, &path, &text)?)).await
+async fn tidy_text(root: PathBuf, path: PathBuf, text: String) -> Answer<Option<tidy::Tidied>> {
+    background(move || tidy::tidy(&root, &path, &text)).await
 }
 
 #[tauri::command]
-async fn diff(cwd: PathBuf, base: Option<String>) -> Answer {
-    background(move || Ok(serde_json::to_value(git::diff(&cwd, base.as_deref())?)?)).await
+async fn diff(cwd: PathBuf, base: Option<String>) -> Answer<Vec<git::DiffLine>> {
+    background(move || git::diff(&cwd, base.as_deref())).await
 }
 
 #[tauri::command]
-async fn pick_folder(window: WebviewWindow, from: Option<PathBuf>) -> Answer {
+async fn pick_folder(window: WebviewWindow, from: Option<PathBuf>) -> Answer<Option<String>> {
     background(move || {
         let picked = picker(&window, from).blocking_pick_folder();
-        Ok(picked.and_then(|p| p.into_path().ok()).map_or(Value::Null, |p| p.display().to_string().into()))
+        Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
     })
     .await
 }
 
 #[tauri::command]
-async fn pick_folders(window: WebviewWindow, from: Option<PathBuf>) -> Answer {
+async fn pick_folders(window: WebviewWindow, from: Option<PathBuf>) -> Answer<Vec<String>> {
     background(move || {
         let picked = picker(&window, from).blocking_pick_folders().unwrap_or_default();
         Ok(picked.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
@@ -345,26 +343,26 @@ fn picker(window: &WebviewWindow, from: Option<PathBuf>) -> FileDialogBuilder<ta
 }
 
 #[tauri::command]
-async fn scan_folder(path: PathBuf) -> Answer {
-    background(move || Ok(serde_json::to_value(project::scan(&path)?)?)).await
+async fn scan_folder(path: PathBuf) -> Answer<project::Scan> {
+    background(move || project::scan(&path)).await
 }
 
 #[tauri::command]
-async fn clone_repo(app: State<'_, App>, url: String, parent: PathBuf, name: String, out: Channel<String>) -> Answer {
+async fn clone_repo(app: State<'_, App>, url: String, parent: PathBuf, name: String, out: Channel<String>) -> Answer<String> {
     let stop = Arc::new(AtomicBool::new(false));
     // 앞서 하던 것이 남아 있으면 멈춘다.
     std::mem::replace(&mut *lock(&app.clone), stop.clone()).store(true, Ordering::Relaxed);
-    background(move || Ok(project::clone(&url, &parent, &name, &stop, |t| drop(out.send(t.to_string())))?.display().to_string().into())).await
+    background(move || Ok(project::clone(&url, &parent, &name, &stop, |t| drop(out.send(t.to_string())))?.display().to_string())).await
 }
 
 #[tauri::command]
-async fn cleanup_list() -> Answer {
-    background(|| Ok(serde_json::to_value(cleanup::list(&mut connect()?)?)?)).await
+async fn cleanup_list() -> Answer<Vec<cleanup::Candidate>> {
+    background(|| cleanup::list(&mut connect()?)).await
 }
 
 /// 하나씩 재서 끝나는 대로 `[id, 바이트]`를 보낸다.
 #[tauri::command]
-async fn cleanup_sizes(app: State<'_, App>, dirs: Vec<(String, PathBuf)>, out: Channel<(String, u64)>) -> Answer {
+async fn cleanup_sizes(app: State<'_, App>, dirs: Vec<(String, PathBuf)>, out: Channel<(String, u64)>) -> Answer<()> {
     let stop = Arc::new(AtomicBool::new(false));
     std::mem::replace(&mut *lock(&app.sizing), stop.clone()).store(true, Ordering::Relaxed);
     background(move || {
@@ -372,7 +370,7 @@ async fn cleanup_sizes(app: State<'_, App>, dirs: Vec<(String, PathBuf)>, out: C
             let Some(n) = cleanup::size(&dir, &stop) else { break };
             out.send((id, n))?;
         }
-        Ok(Value::Null)
+        Ok(())
     })
     .await
 }

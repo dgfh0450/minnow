@@ -72,6 +72,7 @@ impl Procs {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TabUse {
     pub id: String,
     pub space: String,
@@ -80,6 +81,7 @@ pub struct TabUse {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Usage {
     /// 데몬과 그것이 직접 띄운 보조 프로세스(ConPTY 등).
     pub daemon: u64,
@@ -122,6 +124,7 @@ pub fn memory(client: &mut Client) -> Result<Usage> {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Port {
     pub agent: String,
     pub space: String,

@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "description": "Type checks and compiles the window code in app/web",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "build": "tsc -p app/web",
+    "check": "tsc -p app/web --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}

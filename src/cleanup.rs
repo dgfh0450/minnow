@@ -23,6 +23,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Candidate {
     pub id: String,
     /// 병합된 PR이거나, 만든 뒤의 커밋이 모두 원래 저장소에 들어갔다.

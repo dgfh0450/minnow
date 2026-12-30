@@ -1,24 +1,25 @@
 // 오른쪽 패널의 에이전트 세션 기록. Claude Code가 남긴 대화 파일을 읽는다.
 
-const H = {
+interface HistoryView { scope: 'space' | 'project' | 'all'; sort: 'updated' | 'created'; group: 'project' | 'folder' | 'none'; hideEmpty: boolean }
+const H: HistoryView & { limit: number; data: Listing | null; loading: boolean; error: string | null; at: number; query: string; hits: Map<string, SessionHit> | null; searching: boolean; open: Set<string>; folded: Set<string> } = {
   scope: 'project', sort: 'updated', group: 'project', hideEmpty: false,
   limit: 250, data: null, loading: false, error: null, at: 0,
   query: '', hits: null, searching: false, open: new Set(), folded: new Set(),
 };
-const HISTORY_DEFAULT = { sort: 'updated', group: 'project', hideEmpty: false };
-const SCOPES = { space: tr('워크스페이스'), project: tr('프로젝트'), all: tr('전체') };
+const HISTORY_DEFAULT: Omit<HistoryView, 'scope'> = { sort: 'updated', group: 'project', hideEmpty: false };
+const SCOPES: Record<HistoryView['scope'], string> = { space: tr('워크스페이스'), project: tr('프로젝트'), all: tr('전체') };
 
-const samePath = p => { const s = (p || '').replaceAll('\\', '/').replace(/\/$/, ''); return MAC ? s : s.toLowerCase(); };
-const inside = (p, dir) => !!dir && (samePath(p) === samePath(dir) || samePath(p).startsWith(`${samePath(dir)}/`));
-const folderName = p => p.split(/[\\/]/).filter(Boolean).pop() || p;
+const samePath = (p: string | null | undefined) => { const s = (p || '').replaceAll('\\', '/').replace(/\/$/, ''); return MAC ? s : s.toLowerCase(); };
+const inside = (p: string, dir: string | null | undefined) => !!dir && (samePath(p) === samePath(dir) || samePath(p).startsWith(`${samePath(dir)}/`));
+const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 /** 대화가 일어난 worktree. 겹치면 더 안쪽 것. */
-const spaceOf = s => st.spaces.filter(x => x.path && inside(s.cwd, x.path)).sort((a, b) => b.path.length - a.path.length)[0];
-const projectOf = s => { const x = spaceOf(s); return x ? project(x) : folderName(s.cwd) || tr('알 수 없음'); };
-const agentOf = s => st.agents.find(a => a.session_id === s.id && live(a)) || st.agents.find(a => a.session_id === s.id);
-const longAgo = t => { const s = ago(t); return s === tr('지금') ? tr('방금 전') : tr`${s} 전`; };
-const when = (s, k) => (s[k] && Date.parse(s[k])) || s.mtime;
+const spaceOf = (s: Session) => st.spaces.filter(x => x.path && inside(s.cwd, x.path)).sort((a, b) => b.path.length - a.path.length)[0];
+const projectOf = (s: Session) => { const x = spaceOf(s); return x ? project(x) : folderName(s.cwd) || tr('알 수 없음'); };
+const agentOf = (s: Session) => st.agents.find(a => a.session_id === s.id && live(a)) || st.agents.find(a => a.session_id === s.id);
+const longAgo = (t: number) => { const s = ago(t); return s === tr('지금') ? tr('방금 전') : tr`${s} 전`; };
+const when = (s: Session, k: 'updated' | 'created') => (s[k] && Date.parse(s[k])) || s.mtime;
 
-async function loadSessions(force) {
+async function loadSessions(force?: boolean) {
   if (H.loading || (!force && Date.now() - H.at < 5000)) return;
   H.loading = true;
   drawPanel();
@@ -28,8 +29,8 @@ async function loadSessions(force) {
   drawPanel();
 }
 
-let searchTimer, searchNo = 0;
-function searchSessions(q) {
+let searchTimer: number | undefined, searchNo = 0;
+function searchSessions(q: string) {
   H.query = q;
   H.hits = null;
   const n = ++searchNo;
@@ -37,7 +38,7 @@ function searchSessions(q) {
   H.searching = q.trim().length > 1;
   drawPanel();
   if (H.searching) searchTimer = setTimeout(async () => {
-    let hits = [];
+    let hits: SessionHit[] = [];
     try { hits = await invoke('search_sessions', { query: q, limit: H.limit }); } catch (e) { fail(e); }
     if (n !== searchNo) return;
     H.hits = new Map(hits.map(x => [x.id, x]));
@@ -48,18 +49,18 @@ function searchSessions(q) {
 
 function shownSessions() {
   const x = space(), words = H.query.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = s => !words.length || H.hits?.has(s.id)
+  const found = (s: Session) => !words.length || H.hits?.has(s.id)
     || words.every(w => [s.title, s.first_prompt, s.last_text, s.last_prompt, s.cwd, s.branch, s.id, s.model].some(t => t?.toLowerCase().includes(w)));
-  const near = s => H.scope === 'all' || (x && (H.scope === 'space' ? inside(s.cwd, x.path)
+  const near = (s: Session) => H.scope === 'all' || (x && (H.scope === 'space' ? inside(s.cwd, x.path)
     : inside(s.cwd, projectKey(x)) || st.spaces.some(o => projectKey(o) === projectKey(x) && inside(s.cwd, o.path)) || inside(s.cwd, `${projectKey(x)}-worktrees`)));
   return (H.data?.sessions || []).filter(s => near(s) && found(s) && !(H.hideEmpty && !s.turns)).sort((a, b) => when(b, H.sort) - when(a, H.sort));
 }
 
 function historyHead() {
-  const set = (k, v) => { H[k] = v; store('history', { scope: H.scope, sort: H.sort, group: H.group, hideEmpty: H.hideEmpty }); drawPanel(); };
-  const input = h('input.find', { value: H.query, placeholder: tr('세션 검색'), spellcheck: false, 'aria-label': tr('세션 검색'), oninput: e => { if (!e.isComposing) searchSessions(input.value); },
+  const set = <K extends keyof HistoryView>(k: K, v: HistoryView[K]) => { (H as HistoryView)[k] = v; store('history', { scope: H.scope, sort: H.sort, group: H.group, hideEmpty: H.hideEmpty }); drawPanel(); };
+  const input: HTMLInputElement = h('input.find', { value: H.query, placeholder: tr('세션 검색'), spellcheck: false, 'aria-label': tr('세션 검색'), oninput: e => { if (!e.isComposing) searchSessions(input.value); },
     oncompositionend: () => searchSessions(input.value), onkeydown: e => { if (e.key === 'Escape' && input.value) { e.preventDefault(); input.value = ''; searchSessions(''); } } });
-  const options = e => popover(e, () => [
+  const options = (e: MouseEvent) => popover(e, () => [
     choices(tr('정렬 기준'), H.sort, { updated: tr('마지막 업데이트'), created: tr('생성됨') }, v => set('sort', v)),
     choices(tr('그룹화 기준'), H.group, { project: tr('프로젝트'), folder: tr('폴더'), none: tr('없음') }, v => set('group', v)),
     toggle(tr('빈 세션 숨기기'), H.hideEmpty, v => set('hideEmpty', v)),
@@ -68,7 +69,7 @@ function historyHead() {
   return [
     h('div.bar.line', {}, h('span.fill', {}, tr('에이전트 세션 기록')), iconButton('sliders', tr('보기 옵션'), options, '.small'),
       iconButton('refresh', tr('세션 기록 새로고침'), () => loadSessions(true), '.small')),
-    h('div.choice', {}, Object.entries(SCOPES).map(([k, t]) => h(`button${H.scope === k ? '.on' : ''}`, { onclick: () => set('scope', k) }, t))),
+    h('div.choice', {}, entries(SCOPES).map(([k, t]) => h(`button${H.scope === k ? '.on' : ''}`, { onclick: () => set('scope', k) }, t))),
     h('div.find-box', {}, input, iconButton('x', tr('검색 지우기'), () => { input.value = ''; searchSessions(''); input.focus(); }, '.small')),
   ];
 }
@@ -94,16 +95,16 @@ function historyBody() {
   return out;
 }
 
-function marked_(text) {
+function marked_(text: string) {
   const words = H.query.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if (!words.length) return [text];
   const re = new RegExp(`(${words.join('|')})`, 'gi');
   return text.split(re).map((t, i) => (i % 2 ? h('mark', {}, t) : t));
 }
-function sessionRow(s) {
+function sessionRow(s: Session) {
   const a = agentOf(s), x = spaceOf(s), hit = H.hits?.get(s.id), open = H.open.has(s.id);
   const [role, text] = hit ? [hit.role, hit.snippet] : [s.last_role, s.last_text];
-  const quote = (label, t) => t && h('div.quote', {}, h('div.row', {}, h('b', {}, label), iconButton('copy', tr('복사'), () => copyText(t), '.small')), h('p.text', {}, marked_(t)));
+  const quote = (label: string, t: string) => t && h('div.quote', {}, h('div.row', {}, h('b', {}, label), iconButton('copy', tr('복사'), () => copyText(t), '.small')), h('p.text', {}, marked_(t)));
   return h(`div.session${open ? '.open' : ''}${a && live(a) ? '.live' : ''}`, { oncontextmenu: e => sessionMenu(e, s) },
     h('button.head', { 'aria-expanded': String(open), onclick: () => { if (!H.open.delete(s.id)) H.open.add(s.id); drawPanel(); } },
       h('span.title', { title: s.title }, marked_(s.title || (s.turns ? tr('제목 없음') : tr('빈 세션')))),
@@ -116,9 +117,9 @@ function sessionRow(s) {
     open && h('div.detail', {}, quote(tr('첫 프롬프트'), s.first_prompt), s.last_prompt !== s.first_prompt && quote(tr('최근 프롬프트'), s.last_prompt),
       h('small.dim', { title: s.cwd }, s.cwd), h('div.row', {}, h('button.btn.go', { onclick: () => resumeSession(s) }, a ? tr('원래 창으로 이동') : tr('새 탭에서 재개')))));
 }
-const copyText = t => navigator.clipboard.writeText(t).then(() => toast(tr('복사했습니다')), fail);
+const copyText = (t: string) => navigator.clipboard.writeText(t).then(() => toast(tr('복사했습니다')), fail);
 
-function sessionMenu(e, s) {
+function sessionMenu(e: MouseEvent, s: Session) {
   const a = agentOf(s);
   menu(e, [
     [a ? tr('원래 창으로 이동') : tr('새 탭에서 재개'), () => resumeSession(s)], '-',
@@ -128,7 +129,7 @@ function sessionMenu(e, s) {
     [tr('세션 삭제'), () => deleteSession(s), '', true],
   ]);
 }
-async function resumeSession(s) {
+async function resumeSession(s: Session) {
   const a = agentOf(s);
   if (a) {
     selectSpace(a.space, a.id);
@@ -140,10 +141,10 @@ async function resumeSession(s) {
   const v = await act('new', { ...NEW, cwd: s.cwd, resume: s.id });
   if (v) st.want = v.id;
 }
-async function deleteSession(s) {
+async function deleteSession(s: Session) {
   if (agentOf(s)) return toast(tr('탭에 열려 있거나 이어서 열 수 있는 대화입니다. 탭을 먼저 지우세요.'), true);
   if (!await ask(tr('세션을 삭제할까요?'), tr`${s.title || tr('제목 없음')}\n${s.path}\n\n이 대화 기록을 지웁니다. 다시 이어서 열 수 없고, 되돌릴 수 없습니다.`, tr('삭제'), true)) return;
   try { await invoke('delete_session', { path: s.path }); } catch (e) { return fail(e); }
-  H.data.sessions = H.data.sessions.filter(o => o.id !== s.id);
+  if (H.data) H.data.sessions = H.data.sessions.filter(o => o.id !== s.id);
   drawPanel();
 }

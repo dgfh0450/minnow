@@ -28,9 +28,12 @@ You need Git and at least one agent, installed and signed in. GitHub issues and 
 
 ## Build and run
 
-Needs Rust. Node and Zig aren't required.
+Needs Rust and Node 26 LTS. You can manage the Node version with [nvm](https://github.com/coreybutler/nvm-windows).
 
 ```
+nvm install 26
+nvm use 26
+npm ci
 cargo build --release --workspace
 target/release/minnow
 ```

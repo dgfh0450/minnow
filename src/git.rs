@@ -75,6 +75,7 @@ pub fn worktrees(cwd: &Path) -> Result<Vec<Worktree>> {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Branch {
     pub name: String,
     /// 원격에만 있으면 `origin/이름`.
@@ -215,6 +216,7 @@ pub fn remove_worktree(root: &Path, w: &Worktree) -> Result<()> {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DiffLine {
     pub text: String,
     /// 메모를 달 수 있는 줄의 파일과 줄 번호(지운 줄은 이전 번호).

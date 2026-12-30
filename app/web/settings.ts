@@ -1,13 +1,18 @@
 // 설정 페이지. 왼쪽은 분류와 검색, 오른쪽은 내용이다. 바꾸면 바로 저장한다.
 
-const P = { page: 'general', q: '', config: null, projects: null, project: null, focus: null, from: false };
+type Save = (value: string) => unknown;
+interface SettingRow { id: string; label: string; desc: string; words?: string; make: () => HTMLElement }
+type SettingGroup = [title: string, rows: SettingRow[], note?: string];
+interface SettingsPage { id: string; title: string; desc: string; groups: SettingGroup[]; icon?: IconName; group?: string; project?: boolean }
+interface SettingHit { page: string; row?: string; title: string; where: string }
+const P: { page: string; q: string; config: Partial<Config> | null; projects: string[] | null; project: { root: string; v?: ProjectInfo; error?: string } | null; focus: string | null; from: Page | false; own?: string | null; at?: number; found?: SettingHit[] } = { page: 'general', q: '', config: null, projects: null, project: null, focus: null, from: false };
 
 // ── 입력 ───────────────────────────────────────────────
 
-const sw = (now, pick, { disabled = false } = {}) => h('input.switch', { type: 'checkbox', role: 'switch', checked: now, disabled, onchange: e => pick(e.target.checked) });
-const seg = (now, items, pick) => h('div.choice', {}, Object.entries(items).map(([k, t]) => h(`button${k === String(now) ? '.on' : ''}`, { 'aria-pressed': String(k === String(now)), onclick: () => { pick(k); drawSettings(); } }, t)));
+const sw = (now: boolean, pick: (on: boolean) => unknown, { disabled = false } = {}) => h('input.switch', { type: 'checkbox', role: 'switch', checked: now, disabled, onchange: e => pick(e.target.checked) });
+const seg = (now: string | boolean, items: Record<string, string>, pick: (k: string) => unknown) => h('div.choice', {}, entries(items).map(([k, t]) => h(`button${k === String(now) ? '.on' : ''}`, { 'aria-pressed': String(k === String(now)), onclick: () => { pick(k); drawSettings(); } }, t)));
 /** 칸을 떠나거나 Enter를 누를 때 저장한다. 거절되면 원래 값으로 돌린다. */
-function line(now, save, { hint = '', unit = '', number = false, wide = false } = {}) {
+function line(now: string | number | null | undefined, save: Save, { hint = '', unit = '', number = false, wide = false } = {}) {
   let old = String(now ?? '');
   const i = h(`input${wide ? '.wide' : number ? '.num' : ''}`, { value: old, placeholder: hint, spellcheck: false, inputMode: number ? 'numeric' : 'text', onkeydown: e => {
     if (e.key === 'Enter' && !e.isComposing) i.blur();
@@ -22,7 +27,7 @@ function line(now, save, { hint = '', unit = '', number = false, wide = false } 
   return unit ? h('span.unit', {}, i, unit) : i;
 }
 /** 여러 줄. 칸을 떠나거나 Ctrl+Enter를 누를 때 저장한다. */
-function area(now, save, hint) {
+function area(now: string, save: Save, hint: string) {
   let old = now;
   const t = h('textarea', { value: old, placeholder: hint, spellcheck: false, rows: Math.min(14, Math.max(4, old.split('\n').length + 1)), onkeydown: e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) t.blur();
@@ -35,15 +40,15 @@ function area(now, save, hint) {
   return t;
 }
 /** 0.7.0 이전의 데몬은 모르는 설정이다. */
-const later = (v, make) => (v.setup_when ? make() : h('span.dim', {}, tr('데몬을 다시 켜면 쓸 수 있습니다')));
-async function setConfig(k, v) {
+const later = (v: Project, make: () => HTMLElement) => (v.setup_when ? make() : h('span.dim', {}, tr('데몬을 다시 켜면 쓸 수 있습니다')));
+async function setConfig(k: string, v: string | boolean): Promise<false | void> {
   const c = await act('config', { set: [k, String(v)] });
   if (!c) return false;
   P.config = c;
 }
-const flag = (k, v) => setConfig(k, v ? 'on' : 'off').then(ok => { if (ok === false) drawSettings(); });
+const flag = (k: string, v: boolean) => setConfig(k, v ? 'on' : 'off').then(ok => { if (ok === false) drawSettings(); });
 
-async function pickLang(k) {
+async function pickLang(k: string) {
   if (k === LANG_PICK) return;
   const lost = unsavedFiles();
   if (lost.length && !await ask(tr('저장하지 않은 파일이 있습니다'), tr`${lost.join(', ')}\n\n고친 내용을 버릴까요?`, tr('버리기'), true)) return;
@@ -56,29 +61,29 @@ async function pickLang(k) {
 // ── 내용 ───────────────────────────────────────────────
 
 /** 옛 데몬이 모르는 설정이면 왜 못 바꾸는지 보여 준다. */
-function conf(k, label, desc, make, words = '') {
-  const key = k.replaceAll('-', '_'), has = P.config && key in P.config;
-  return { id: k, label, desc: has || !P.config ? desc : tr`${desc} 데몬을 새 버전으로 다시 켜면 쓸 수 있습니다.`, words, make: () => (has ? make(P.config[key]) : h('span.dim', {}, tr('사용 불가'))) };
+function conf(k: string, label: string, desc: string, make: (now: never) => HTMLElement, words = '') {
+  const key = k.replaceAll('-', '_'), now: Record<string, unknown> | null = P.config && { ...P.config }, has = !!now && key in now;
+  return { id: k, label, desc: has || !P.config ? desc : tr`${desc} 데몬을 새 버전으로 다시 켜면 쓸 수 있습니다.`, words, make: () => (has ? make(now![key] as never) : h('span.dim', {}, tr('사용 불가'))) };
 }
-const local = (k, base, label, desc, words = '', after = () => {}) => ({ id: k, label, desc, words, make: () => sw(load(k, base), v => { store(k, v); after(v); }) });
-const number = (k, label, desc, unit, words) => conf(k, label, desc, v => line(v, v => setConfig(k, v), { number: true, unit }), words);
-const pickOr = (k, label, desc, items, other, hint, words) => conf(k, label, desc, now => {
+const local = (k: string, base: boolean, label: string, desc: string, words = '', after: (v: boolean) => void = () => {}) => ({ id: k, label, desc, words, make: () => sw(load(k, base), v => { store(k, v); after(v); }) });
+const number = (k: string, label: string, desc: string, unit: string, words: string) => conf(k, label, desc, v => line(v, v => setConfig(k, v), { number: true, unit }), words);
+const pickOr = (k: string, label: string, desc: string, items: Record<string, string>, other: string, hint: string, words: string) => conf(k, label, desc, now => {
   const own = !(now in items) || P.own === k;
-  return h('div.stack', {}, seg(own ? '*' : now, { ...items, '*': other }, v => { P.own = v === '*' ? k : null; if (v !== '*') setConfig(k, v).then(drawSettings); }),
+  return h('div.stack', {}, seg(own ? '*' : now, { ...items, '*': other }, v => { P.own = v === '*' ? k : null; if (v !== '*') setConfig(k, v).then(() => drawSettings()); }),
     own && line(now in items ? '' : now, v => (v ? setConfig(k, v) : false), { hint, wide: true }));
 }, words);
 
-const SKIPS = { tab: [tr('실행 중인 에이전트나 터미널 닫기'), tr('아직 실행 중인 탭을 닫기 전에 확인합니다.')], worktree: [tr('worktree 삭제'), tr('끄더라도 커밋하지 않은 변경처럼 잃는 것이 있으면 항상 묻습니다.')], file: [tr('파일을 휴지통으로 보내기'), tr('저장하지 않은 내용이 있거나 영구 삭제일 때는 항상 묻습니다.')] };
+const SKIPS: Record<string, [label: string, desc: string]> = { tab: [tr('실행 중인 에이전트나 터미널 닫기'), tr('아직 실행 중인 탭을 닫기 전에 확인합니다.')], worktree: [tr('worktree 삭제'), tr('끄더라도 커밋하지 않은 변경처럼 잃는 것이 있으면 항상 묻습니다.')], file: [tr('파일을 휴지통으로 보내기'), tr('저장하지 않은 내용이 있거나 영구 삭제일 때는 항상 묻습니다.')] };
 
 function settingsPages() {
-  const c = P.config, side = (k, label, items, desc = '') => ({ id: `side-${k}`, label, desc, words: tr('왼쪽 목록 사이드바 카드'), make: () => seg(opts[k], items, v => { if (k === 'sort' && v === 'manual' && !opts.spaceOrder.length) opts.spaceOrder = [...lastOrder]; setOpt(k, v); }) });
+  const c = P.config, side = (k: 'projects' | 'card' | 'agents' | 'sort' | 'group', label: string, items: Record<string, string>, desc = '') => ({ id: `side-${k}`, label, desc, words: tr('왼쪽 목록 사이드바 카드'), make: () => seg(opts[k], items, v => { if (k === 'sort' && v === 'manual' && !opts.spaceOrder.length) opts.spaceOrder = [...lastOrder]; setOpt(k, v as never); }) });
   const lid = MAC ? tr('덮개를 닫으면 잠들 수 있으니 열어 두세요.') : tr('덮개를 닫을 때의 동작은 전원 설정을 따르고, 배터리로 쓰는 일부 노트북은 Windows가 먼저 재울 수 있습니다.');
-  const pages = [
+  const pages: SettingsPage[] = [
     { id: 'general', icon: 'gear', title: tr('일반'), desc: tr('언어, 절전 방지, 확인 창, 버전'), groups: [
       ['', [{ id: 'lang', label: tr('언어'), desc: tr('시스템은 OS의 언어를 따르고, 한국어가 아니면 영어로 보여 줍니다. 바꾸면 화면을 다시 그리며 에이전트는 계속 실행됩니다.'), words: 'language 언어 한국어 korean english 영어', make: () => seg(LANG_PICK, { system: tr('시스템'), ko: '한국어', en: 'English' }, pickLang) }]],
       ['', [conf('keep-awake', tr('컴퓨터 절전 방지'), tr`에이전트가 작업하는 동안 PC가 잠들지 않게 합니다. 창을 닫아도 동작하며 화면은 꺼질 수 있습니다. ${lid}`, v => sw(v, v => flag('keep-awake', v)), tr('잠자기 sleep awake caffeinate'))]],
       [tr('시작할 때'), [conf('restore-sessions', tr('세션 자동 복구'), tr('데몬이 다시 켜지면 지난번에 열려 있던 에이전트를 모두 이어서 엽니다. 하던 일을 스스로 계속하지는 않고 입력을 기다립니다. 꺼 두면 왼쪽 목록에서 묻습니다.'), v => sw(v, v => flag('restore-sessions', v)), tr('재부팅 이어서 열기 resume restore'))]],
-      [tr('확인@@제목'), Object.entries(SKIPS).map(([k, [label, desc]]) => ({ id: `ask-${k}`, label, desc, words: tr('다시 묻지 않기 확인 창'), make: () => sw(!load('skip', {})[k], v => store('skip', { ...load('skip', {}), [k]: !v })) }))],
+      [tr('확인@@제목'), entries(SKIPS).map(([k, [label, desc]]) => ({ id: `ask-${k}`, label, desc, words: tr('다시 묻지 않기 확인 창'), make: () => sw(!load<Record<string, boolean>>('skip', {})[k], v => store('skip', { ...load<Record<string, boolean>>('skip', {}), [k]: !v })) }))],
       [tr('정보'), [{ id: 'version', label: tr('버전'), desc: st.old ? tr('데몬이 이전 버전입니다. 다시 켜면 새 기능을 모두 쓸 수 있습니다.') : tr('창과 데몬이 같은 버전입니다.'), words: tr('데몬 업데이트'), make: () => h('span.row', {}, h('span.dim', {}, `minnow ${myVersion || ''}`), st.old && h('button.btn', { onclick: restartDaemon }, tr('데몬 다시 켜기'))) }]]] },
     { id: 'agents', group: tr('에이전트'), icon: 'claude', title: tr('에이전트'), desc: tr('쓸 에이전트와 모델, 동시 실행'), groups: [
       ...agentGroups(),
@@ -94,15 +99,15 @@ function settingsPages() {
       local('wrap', false, tr('자동 줄 바꿈'), tr('긴 줄을 편집기 너비에 맞춰 접어 보여 줍니다.'), 'word wrap', () => Editor.fontSize()),
       { id: 'mdview', label: tr('Markdown 기본 보기'), desc: tr('미리보기가 있는 파일(Markdown, SVG, Mermaid)을 처음 열 때의 모습입니다.'), words: tr('md preview 미리보기 소스'), make: () => seg(load('source', false) ? 'source' : 'preview', { preview: tr('미리보기'), source: tr('소스') }, v => store('source', v === 'source')) }]]] },
     { id: 'git', group: tr('워크스페이스'), icon: 'branch', title: tr('Git 및 리뷰'), desc: tr('PR 자동 확인과 그래프'), groups: [
-      [tr('PR 자동 확인'), [['check-merged', tr('병합됨'), tr('worktree로 전환할 때도 한 번 확인합니다.')], ['check-ci', tr('CI 실패'), ''], ['check-review', tr('리뷰 댓글'), ''], ['check-conflict', tr('충돌'), '']].map(([k, label, desc]) => conf(k, label, desc, v => sw(v, v => flag(k, v)), 'github gh pull request')), tr('5분마다 확인하고 새 소식은 활동에 알립니다. 모두 끄면 gh를 스스로 부르지 않습니다.')],
+      [tr('PR 자동 확인'), [['check-merged', tr('병합됨'), tr('worktree로 전환할 때도 한 번 확인합니다.')], ['check-ci', tr('CI 실패'), ''], ['check-review', tr('리뷰 댓글'), ''], ['check-conflict', tr('충돌'), '']].map(([k = '', label = '', desc = '']) => conf(k, label, desc, v => sw(v, v => flag(k, v)), 'github gh pull request')), tr('5분마다 확인하고 새 소식은 활동에 알립니다. 모두 끄면 gh를 스스로 부르지 않습니다.')],
       [tr('그래프'), [{ id: 'graphall', label: tr('처음 보여 줄 브랜치'), desc: tr('worktree마다 따로 고른 것이 있으면 그것을 따릅니다.'), words: tr('graph 그래프'), make: () => seg(load('graphAll', false) ? 'all' : 'head', { head: tr('현재 브랜치'), all: tr('모든 브랜치') }, v => store('graphAll', v === 'all')) }]]] },
     { id: 'appearance', group: tr('앱'), icon: 'sliders', title: tr('모양'), desc: tr('테마, 글자 크기, 왼쪽 목록, 파일 목록, 상태 줄'), groups: [
       [tr('테마'), [{ id: 'theme', label: tr('테마'), desc: tr('시스템은 OS의 밝기 설정을 따릅니다. Claude의 테마가 auto면 터미널 안의 색도 함께 바뀝니다.'), words: tr('theme 다크 화이트 라이트 어둡게 밝게 dark light white 색'), make: () => seg(pickedTheme(), THEMES, v => { store('theme', v); applyTheme(); }) }]],
       [tr('글자'), [{ id: 'font', label: tr('터미널과 편집기 글자 크기'), desc: tr`${keyName('+ - 0')}로도 바꿀 수 있습니다.`, words: tr('font size 확대'), make: () => h('span.row', {}, iconButton('minus', tr('작게'), () => { fontSize(-1); drawSettings(); }), h('span.now', {}, String(main.size)), iconButton('plus', tr('크게'), () => { fontSize(1); drawSettings(); }), h('button.seg', { onclick: () => { fontSize(0); drawSettings(); } }, tr('기본값'))) }]],
       [tr('왼쪽 목록'), [side('group', tr('그룹화 기준'), { none: tr('없음'), project: tr('프로젝트'), pr: 'PR', status: tr('상태') }), side('sort', tr('정렬 기준'), { name: tr('이름'), smart: tr('에이전트 활동'), recent: tr('최근'), manual: tr('수동') }, SORT_NOTE[opts.sort]),
         side('projects', tr('프로젝트 순서'), { manual: tr('수동'), recent: tr('최근') }), side('card', tr('카드 레이아웃'), { detail: tr('상세'), compact: tr('컴팩트') }), side('agents', tr('에이전트 활동 레이아웃'), { full: tr('전체 목록'), compact: tr('컴팩트') }),
-        ...Object.entries(PROPS).map(([k, t]) => ({ id: `show-${k}`, label: tr`카드에 ${t} 표시`, desc: '', words: tr('속성'), make: () => sw(opts.show[k], v => setOpt('show', { ...opts.show, [k]: v })) }))]],
-      [tr('파일 목록'), [['ignored', 'showIgnored', tr('Git이 무시한 파일 표시')], ['dots', 'showDots', tr('도트 파일 표시')]].map(([k, key, label]) => ({ id: key, label, desc: '', words: tr('탐색기 숨김 파일'), make: () => sw(tree[k], v => { tree[k] = v; store(key, v); drawPanel(); }) }))],
+        ...entries(PROPS).map(([k, t]) => ({ id: `show-${k}`, label: tr`카드에 ${t} 표시`, desc: '', words: tr('속성'), make: () => sw(opts.show[k], v => setOpt('show', { ...opts.show, [k]: v })) }))]],
+      [tr('파일 목록'), ([['ignored', 'showIgnored', tr('Git이 무시한 파일 표시')], ['dots', 'showDots', tr('도트 파일 표시')]] as ['ignored' | 'dots', string, string][]).map(([k, key, label]) => ({ id: key, label, desc: '', words: tr('탐색기 숨김 파일'), make: () => sw(tree[k], v => { tree[k] = v; store(key, v); drawPanel(); }) }))],
       [tr('상태 줄'), [local('memory', true, tr('메모리 표시'), tr('상태 줄과 카드에 표시합니다. 창이 보일 때만 10초마다 재고, 끄면 재지 않습니다.'), 'memory ram', v => { if (v) measure(); else { U.data = null; drawSide(); drawStatus(); } })]]] },
     { id: 'notifications', group: tr('앱'), icon: 'bell', title: tr('알림@@설정'), desc: tr('보고 있는 워크스페이스의 일은 알리지 않습니다. 창을 닫으면 알림도 오지 않습니다.'), groups: [['', notifyRows()]] },
     { id: 'shortcuts', group: tr('앱'), icon: 'help', title: tr('키보드 단축키'), desc: '', groups: [['', shortcuts().map(([k, label], i) => ({ id: `key-${i}`, label, desc: '', words: k, make: () => h('kbd', {}, k) }))]] },
@@ -110,24 +115,25 @@ function settingsPages() {
   for (const root of P.projects || []) pages.push({ id: `project:${root}`, group: tr('프로젝트@@목록'), project: true, title: folderName(root), desc: root, groups: [['', projectRows(root)]] });
   return c === undefined ? [] : pages;
 }
-function notifyRows() {
-  const now = { ...NOTIFY, ...load('notify', {}) }, set = (k, v) => { store('notify', { ...now, ...load('notify', {}), [k]: v }); setNotify(); if (k === 'on') drawSettings(); };
-  const rows = [['on', tr('데스크톱 알림'), MAC ? tr('macOS 알림 센터를 씁니다.') : tr('Windows 알림을 씁니다. 누르면 그 탭이 열립니다.')], ['ask', tr('확인이나 답이 필요할 때'), tr('승인 요청, 질문, 새 메시지')], ['done', tr('작업을 마치거나 실패했을 때'), ''], ['sound', tr('알림음'), '']]
+function notifyRows(): SettingRow[] {
+  const now = { ...NOTIFY, ...load<Partial<NotifySettings>>('notify', {}) }, set = (k: keyof NotifySettings, v: boolean) => { store('notify', { ...now, ...load<Partial<NotifySettings>>('notify', {}), [k]: v }); setNotify(); if (k === 'on') drawSettings(); };
+  const rows = ([['on', tr('데스크톱 알림'), MAC ? tr('macOS 알림 센터를 씁니다.') : tr('Windows 알림을 씁니다. 누르면 그 탭이 열립니다.')], ['ask', tr('확인이나 답이 필요할 때'), tr('승인 요청, 질문, 새 메시지')], ['done', tr('작업을 마치거나 실패했을 때'), ''], ['sound', tr('알림음'), '']] as [keyof NotifySettings, string, string][])
     .map(([k, label, desc]) => ({ id: `notify-${k}`, label, desc, words: tr('알림 notification'), make: () => sw(now[k], v => set(k, v), { disabled: k !== 'on' && !now.on }) }));
   return [...rows, { id: 'notify-test', label: tr('시험 알림'), desc: tr('보이지 않으면 OS의 방해 금지 설정을 확인하세요.'), words: tr('알림'), make: () => {
     const out = h('span.dim', { role: 'status' });
     return h('span.row', {}, out, h('button.btn', { onclick: async () => {
       out.textContent = MAC ? tr('권한을 묻는 창이 뜨면 허용해 주세요…') : '';
-      try { await invoke('notify_test', { sound: { ...NOTIFY, ...load('notify', {}) }.sound }); out.textContent = tr('시험 알림을 보냈습니다.'); } catch (e) { out.textContent = String(e); }
+      try { await invoke('notify_test', { sound: { ...NOTIFY, ...load<Partial<NotifySettings>>('notify', {}) }.sound }); out.textContent = tr('시험 알림을 보냈습니다.'); } catch (e) { out.textContent = String(e); }
     } }, tr('시험 알림 보내기')));
   } }];
 }
-function projectRows(root) {
-  const p = P.project?.root === root ? P.project.v : null, set = change => act('project', { cwd: root, set: { worktrees: null, setup: null, install: null, copy: null, ...change } }).then(v => {
+function projectRows(root: string): SettingRow[] {
+  const p = P.project?.root === root ? P.project.v : null, set = (change: ProjectSet) => act('project', { cwd: root, set: { worktrees: null, setup: null, install: null, copy: null, ...change } }).then(v => {
     if (v === undefined) return false;
     if (P.project?.root === root) P.project.v = v;
+    return true;
   });
-  const row = (id, label, desc, words, make) => ({ id: `project-${id}`, label, desc, words, make: () => (p ? make(p.project) : h('span.dim', {}, P.project?.error || tr('읽는 중…'))) });
+  const row = (id: string, label: string, desc: string, words: string, make: (p: Project) => HTMLElement) => ({ id: `project-${id}`, label, desc, words, make: () => (p ? make(p.project) : h('span.dim', {}, P.project?.error || tr('읽는 중…'))) });
   const drop = { id: 'project-drop', label: tr('프로젝트 제거'), desc: tr('파일은 디스크에 남으므로 나중에 다시 추가할 수 있습니다.'), words: tr('삭제'), make: () => h('button.btn', { onclick: () => removeProject(root) }, tr('제거…')) };
   const folder = st.projects.find(x => x.root === root)?.folder;
   return [...(folder ? [] : [
@@ -135,7 +141,7 @@ function projectRows(root) {
     row('copy', tr('새 worktree로 복사할 파일'), tr('.env처럼 Git에 없는 파일을 쉼표로 나눠 적습니다.'), 'env', v => line(v.copy.join(', '), t => set({ copy: t.split(',').map(s => s.trim()).filter(Boolean) }), { hint: '.env, .env.local', wide: true })),
     row('install', tr('자동 설치'), tr('새 worktree에서 잠금 파일에 맞는 설치 명령을 실행합니다.'), 'pnpm npm install', v => sw(v.install, on => set({ install: on }))),
     row('setup', tr('셋업 스크립트'), tr`새 worktree를 만들 때 그 폴더에서 자동 설치 다음에 실행합니다. 한 줄이라도 실패하면 멈춥니다. ${MAC ? 'sh' : 'cmd'} 문법이며, 첫 줄을 #!/usr/bin/env bash로 시작하면 ${MAC ? 'bash' : 'Git Bash'}로 실행합니다.\n쓸 수 있는 변수: MINNOW_ROOT(원래 저장소), MINNOW_WORKTREE, MINNOW_WORKSPACE_NAME`, tr('setup script 준비 명령 설정 스크립트'), v => area(v.setup || '', t => set({ setup: t }).then(ok => { if (ok !== false) drawSettings(); return ok; }), MAC ? 'cp "$MINNOW_ROOT/.env" .\npnpm install' : 'copy "%MINNOW_ROOT%\\.env" .\npnpm install')),
-    row('setup-when', tr('셋업 스크립트 실행 시기'), tr('새 worktree를 만들 때의 기본 동작입니다. 만드는 창에서 바꿀 수 있고, 건너뛰면 자동 설치도 하지 않습니다.'), 'setup ask skip', v => later(v, () => seg(v.setup_when, { run: tr('항상 실행'), ask: tr('매번 묻기'), skip: tr('건너뛰기') }, k => { v.setup_when = k; set({ setup_when: k }); }))),
+    row('setup-when', tr('셋업 스크립트 실행 시기'), tr('새 worktree를 만들 때의 기본 동작입니다. 만드는 창에서 바꿀 수 있고, 건너뛰면 자동 설치도 하지 않습니다.'), 'setup ask skip', v => later(v, () => seg(v.setup_when, { run: tr('항상 실행'), ask: tr('매번 묻기'), skip: tr('건너뛰기') }, k => { v.setup_when = k as When; set({ setup_when: k as When }); }))),
     row('setup-wait', tr('셋업 스크립트가 끝난 뒤 에이전트 시작'), tr('끄면 바로 시작하고, 스크립트는 옆 탭에서 함께 돕니다.'), 'setup wait', v => later(v, () => sw(v.setup_wait, on => set({ setup_wait: on })))),
   ]),
     { id: 'project-shown', label: tr('왼쪽 목록에 표시'), desc: tr('숨겨도 터미널과 에이전트는 계속 실행됩니다.'), words: tr('숨기기'), make: () => sw(!opts.hidden.includes(root), v => (v ? showProject(root) : setOpt('hidden', [...opts.hidden, root]))) }, drop,
@@ -144,7 +150,7 @@ function projectRows(root) {
 
 // ── 페이지 ─────────────────────────────────────────────
 
-async function openSettings(page = P.page, row = null) {
+async function openSettings(page = P.page, row: string | null = null) {
   if (st.board !== 'settings') P.from = st.board;
   Object.assign(P, { page, q: '', focus: row, own: null });
   st.board = 'settings';
@@ -155,13 +161,13 @@ async function openSettings(page = P.page, row = null) {
   P.config = c || {};
   P.projects = [...new Set([...st.spaces.filter(x => x.root).map(projectKey), ...Object.keys(list || {})])].sort((a, b) => folderName(a).localeCompare(folderName(b), LANG));
   showSettings(P.page, row);
-  if (!row) $('settings').querySelector('.find')?.focus();
+  if (!row) $('settings').querySelector<HTMLInputElement>('.find')?.focus();
 }
 const settings = () => openSettings();
-const projectSettings = root => openSettings(`project:${root}`);
+const projectSettings = (root: string) => openSettings(`project:${root}`);
 function closeSettings() { st.board = P.from === 'settings' ? false : P.from; refresh(); if (!st.board && !showsDoc()) main.focus(); }
 
-function showSettings(page, row = null) {
+function showSettings(page: string, row: string | null = null) {
   Object.assign(P, { page, focus: row, own: null });
   drawSettings(true);
   if (!page.startsWith('project:')) return;
@@ -174,7 +180,7 @@ function showSettings(page, row = null) {
 function drawSettings(top = false) {
   const box = $('settings');
   if (st.board !== 'settings') return;
-  const pages = settingsPages(), page = pages.find(p => p.id === P.page) || pages[0];
+  const pages = settingsPages(), page = pages.find(p => p.id === P.page) || pages[0]!;
   if (!box.firstChild) {
     const find = h('input.find', { placeholder: tr('설정 검색'), 'aria-label': tr('설정 검색'), spellcheck: false, oninput: e => { P.q = e.target.value; P.at = 0; drawNav(); }, onkeydown: e => {
       if (e.isComposing) return;
@@ -182,50 +188,50 @@ function drawSettings(top = false) {
       const found = P.found || [];
       if (!P.q || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) || !found.length) return;
       e.preventDefault();
-      if (e.key === 'Enter') return showSettings(found[P.at].page, found[P.at].row);
-      P.at = (P.at + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length;
+      if (e.key === 'Enter') { const to = found[P.at || 0]; if (to) showSettings(to.page, to.row); return; }
+      P.at = ((P.at || 0) + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length;
       drawNav();
     } });
     box.append(h('aside', { 'aria-label': tr('설정') }, h('div.set-drag', { 'data-tauri-drag-region': '' }), h('button.set-back', { onclick: closeSettings }, icon('left'), tr('앱으로 돌아가기')), find, h('nav')),
       h('section', {}, h('div.set-drag', { 'data-tauri-drag-region': '' }), h('div.set-scroll')));
   }
-  const find = box.querySelector('.find');
+  const find = box.querySelector<HTMLInputElement>('.find')!;
   if (find.value !== P.q) find.value = P.q;
   drawNav();
-  const view = box.querySelector('.set-scroll'), at = view.scrollTop, held = view.contains(document.activeElement) ? document.activeElement.closest('[data-row]')?.dataset.row : null;
-  const nth = held && [...view.querySelectorAll(`[data-row="${CSS.escape(held)}"] :is(button, input)`)].indexOf(document.activeElement);
+  const view = box.querySelector<HTMLElement>('.set-scroll')!, at = view.scrollTop, held = view.contains(document.activeElement) ? document.activeElement?.closest<HTMLElement>('[data-row]')?.dataset.row : null;
+  const nth = !held ? -1 : [...view.querySelectorAll<HTMLInputElement>(`[data-row="${CSS.escape(held)}"] :is(button, input)`)].indexOf(document.activeElement as HTMLInputElement);
   view.replaceChildren(h('div.set-page', {}, h('h2', {}, page.title), page.desc && h('p.dim', {}, page.desc),
     page.groups.map(([title, rows, note]) => h('div.set-group', {}, title && h('h3', {}, title), note && h('p.dim', {}, note), h('div.set-rows', {}, rows.map(settingRow))))));
   view.scrollTop = top ? 0 : at;
-  if (held) view.querySelectorAll(`[data-row="${CSS.escape(held)}"] :is(button, input)`)[nth]?.focus();
+  if (held) view.querySelectorAll<HTMLInputElement>(`[data-row="${CSS.escape(held)}"] :is(button, input)`)[nth]?.focus();
   if (P.focus) {
-    const el = view.querySelector(`[data-row="${CSS.escape(P.focus)}"]`);
+    const el = view.querySelector<HTMLElement>(`[data-row="${CSS.escape(P.focus)}"]`);
     P.focus = null;
     el?.scrollIntoView({ block: 'center' });
     el?.classList.add('found');
   }
 }
-function settingRow(r) {
+function settingRow(r: SettingRow) {
   const make = r.make(), input = make.matches('input') ? make : make.querySelector('input');
   if (input) input.setAttribute('aria-label', r.label);
   return h('div.set-row', { 'data-row': r.id }, h('div.fill', {}, h('div', {}, r.label), r.desc && h('p.dim', {}, r.desc)), make);
 }
 function drawNav() {
-  const nav = $('settings').querySelector('nav'), pages = settingsPages();
+  const nav = $('settings').querySelector('nav')!, pages = settingsPages();
   const words = P.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length) {
-    const has = (...t) => words.every(w => t.join(' ').toLowerCase().includes(w));
+    const has = (...t: (string | undefined)[]) => words.every(w => t.join(' ').toLowerCase().includes(w));
     // 프로젝트 이름으로 찾은 것이 아니면 프로젝트마다 같은 항목을 되풀이하지 않는다.
     P.found = pages.flatMap(p => [...(has(p.title) ? [{ page: p.id, title: p.title, where: p.group || '' }] : []),
       ...(p.project ? [] : p.groups.flatMap(([g, rows]) => rows.filter(r => has(r.label, r.desc, r.words, g)).map(r => ({ page: p.id, row: r.id, title: r.label, where: [p.title, g].filter(Boolean).join(' › ') }))))]).slice(0, 40);
     P.at = Math.min(P.at || 0, Math.max(0, P.found.length - 1));
-    nav.replaceChildren(...(P.found.length ? P.found.map((f, i) => h(`button.set-hit${i === P.at ? '.on' : ''}`, { onclick: () => { P.at = i; showSettings(f.page, f.row); } }, h('span', {}, f.title), h('small', {}, f.where))) : [h('p.dim', {}, tr('일치하는 설정이 없습니다'))]));
-    return nav.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+    nav.replaceChildren(...(P.found.length ? P.found.map((f, i): HTMLElement => h(`button.set-hit${i === P.at ? '.on' : ''}`, { onclick: () => { P.at = i; showSettings(f.page, f.row); } }, h('span', {}, f.title), h('small', {}, f.where))) : [h('p.dim', {}, tr('일치하는 설정이 없습니다'))] as HTMLElement[]));
+    return nav.querySelector<HTMLElement>('.on')?.scrollIntoView({ block: 'nearest' });
   }
-  let group;
-  nav.replaceChildren(...pages.flatMap(p => {
+  let group: string | undefined;
+  nav.replaceChildren(...solid(pages.flatMap((p): Kid[] => {
     const head = p.group !== group && p.group && h('h5', {}, p.group);
     group = p.group;
-    return [head, h(`button.set-nav${p.id === P.page ? '.on' : ''}`, { title: p.project ? p.desc : '', 'aria-current': p.id === P.page ? 'page' : undefined, onclick: () => showSettings(p.id) }, p.project ? badge(p.title) : icon(p.icon), h('span', {}, p.title))].filter(Boolean);
-  }));
+    return [head, h(`button.set-nav${p.id === P.page ? '.on' : ''}`, { title: p.project ? p.desc : '', 'aria-current': p.id === P.page ? 'page' : undefined, onclick: () => showSettings(p.id) }, p.project ? badge(p.title) : icon(p.icon ?? 'gear'), h('span', {}, p.title))];
+  })));
 }

@@ -21,6 +21,8 @@ const MOST: usize = 100;
 const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FolderScan"))]
 pub struct Scan {
     pub path: PathBuf,
     /// Git 저장소면 그 루트. worktree나 하위 폴더를 골라도 원래 저장소를 가리킨다.

@@ -23,6 +23,7 @@ const PREVIEW: usize = 400;
 pub const ISSUE_TASK: &str = "GitHub 이슈 #";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Session {
     pub id: String,
     pub path: PathBuf,
@@ -43,6 +44,7 @@ pub struct Session {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Listing {
     pub sessions: Vec<Session>,
     /// 더 오래된 기록이 남아 있는지.
@@ -50,6 +52,8 @@ pub struct Listing {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "SessionHit"))]
 pub struct Hit {
     pub id: String,
     pub role: String,

@@ -15,6 +15,7 @@ const MAX_DIFF: usize = 5 * 1024 * 1024;
 
 /// 어디서부터 거슬러 올라갈지.
 #[derive(Clone, Debug, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "GraphFrom"))]
 #[serde(rename_all = "snake_case")]
 pub enum Pick {
     Head,
@@ -26,6 +27,7 @@ pub enum Pick {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Ref {
     pub name: String,
     /// 가리키는 커밋.
@@ -33,6 +35,7 @@ pub struct Ref {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Commit {
     pub id: String,
     pub parents: Vec<String>,
@@ -43,6 +46,7 @@ pub struct Commit {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Graph {
     pub commits: Vec<Commit>,
     pub more: bool,
@@ -138,6 +142,8 @@ fn web(url: &str) -> Option<String> {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "CommitDetail"))]
 pub struct Detail {
     pub message: String,
     pub files: Vec<Change>,

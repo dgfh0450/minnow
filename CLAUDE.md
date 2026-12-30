@@ -22,7 +22,11 @@ TypeScript 코드의 포팅이 아니라 재구현이다.
 
 ## 정해진 것
 
-- Rust + Tauri 2 GUI. 화면은 번들러와 프레임워크 없이 HTML/CSS/JS로 만든다 (이 PC에 Node 없음)
+- Rust + Tauri 2 GUI. 화면은 번들러와 프레임워크 없이 HTML/CSS와 TypeScript로 만든다. 코드는 `app/web/*.ts`, 결과는 `app/ui/js`(커밋하지 않음)다 (0.11.0)
+- Node는 26 LTS를 쓰고 nvm으로 관리한다(`.nvmrc`). 받은 뒤 `npm ci`를 한 번 돌린다. 설치해서 쓰는 사람에게는 필요 없어야 한다 (0.11.0)
+- 사용자는 코드를 보지 않으므로 검사를 엄격하게 둔다. `any`, `@ts-ignore`를 쓰지 않고 `tsconfig.json`의 검사를 끄지 않는다. `!`는 구조상 항상 있는 값에만 쓴다 (0.11.0)
+- 데몬과 창이 주고받는 형식은 Rust에서 만든다. 고치면 `UPDATE_API=1 cargo test -p minnow-app api`로 `app/web/api.d.ts`를 다시 만든다 (0.11.0)
+- 릴리즈 전 필수 검사: 타입 검사(`npm run check`), `cargo test --workspace`, clippy, `scripts/check-locales.py`, 창 시험. 하나라도 실패하면 릴리즈하지 않는다. 앞의 넷은 GitHub Actions(`.github/workflows/check.yml`)가 올릴 때마다 돌린다 (0.11.0)
 - Claude Code를 기본 에이전트로 지원. 0.10.0부터 Codex와 Antigravity CLI도 지원한다
 - Windows와 Mac 크로스 플랫폼. Windows에서 먼저 개발하고 OS별 코드는 한 모듈에 모은다
 - 기존 `orca` CLI와 호환하지 않는다. 독립 데몬과 자체 CLI를 만든다

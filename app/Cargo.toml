@@ -1,6 +1,6 @@
 [package]
 name = "minnow-app"
-version = "0.10.2"
+version = "0.11.0"
 edition = "2024"
 publish = false
 description = "minnow 데스크톱 화면"
@@ -21,6 +21,10 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-user-notifications = "0.3"
+
+[dev-dependencies]
+minnow = { path = "..", features = ["ts"] }
+ts-rs = { version = "12", default-features = false }
 
 [build-dependencies]
 tauri-build = "2"

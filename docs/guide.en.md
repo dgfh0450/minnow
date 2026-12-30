@@ -19,11 +19,12 @@ The app is available in Korean and English. It follows the language of your comp
 ## Build and run
 
 ```
+npm ci                              # once. Node 26 LTS
 cargo build --release --workspace   # target/release/minnow, minnow-app
 minnow                              # opens the window, the daemon starts when needed
 ```
 
-You don't need Node or Zig. The build downloads the official prebuilt libghostty-vt. Windows needs WebView2 (included in Windows 11).
+You need Node 26 LTS but not Zig. Node is only used to check the window code (`app/web/*.ts`) and compile it to JavaScript, so people who install minnow don't need it. The version is in `.nvmrc`; with nvm, run `nvm install 26` and `nvm use 26`. `cargo build` stops if the types don't match. The build downloads the official prebuilt libghostty-vt. Windows needs WebView2 (included in Windows 11).
 If you move the programs, keep `minnow` and `minnow-app` in the same folder. On Windows, move `conpty.dll` and `OpenConsole.exe` with them.
 Without those two files, everything works except images inside the terminal.
 
@@ -169,14 +170,15 @@ The build limit works by telling agents to use `minnow run`, so builds an agent 
 - `daemon.rs` PTYs, tabs, mailbox, queue
 - `status.rs` status detection, `term.rs` terminal parsing (the only place that uses libghostty-vt)
 - `proto.rs` message format, `panel.rs` file tree, changes, opening and saving files
-- `app/src/main.rs` connects the window to the daemon. `app/ui/term.js` draws the terminal and handles input, `editor.js` is the file editor (`app/ui/vendor/monaco`), `sheet.js` and `src/sheet.rs` the table viewer, `side.js` the left list, `newwork.js` the new workspace dialog, `viewer.js` previews and explanations (`app/ui/vendor/markdown`), `history.js` session history, `files.js` the file menu, quick open, content search, and icons (`app/ui/vendor/material-icons`), `tasks.js` the Tasks page, and `app.js` everything else
+- `app/src/main.rs` connects the window to the daemon. `app/web/term.ts` draws the terminal and handles input, `editor.ts` is the file editor (`app/ui/vendor/monaco`), `sheet.ts` and `src/sheet.rs` the table viewer, `side.ts` the left list, `newwork.ts` the new workspace dialog, `viewer.ts` previews and explanations (`app/ui/vendor/markdown`), `history.ts` session history, `files.ts` the file menu, quick open, content search, and icons (`app/ui/vendor/material-icons`), `tasks.ts` the Tasks page, and `app.ts` everything else
 - `git.rs` worktrees and diffs, `workspace.rs` naming, preparation, and deletion checks, `github.rs` PRs and issues
 - `files.rs` file list, content search (`git grep`), create, rename, delete
 - `usage.rs` memory and ports per tab, `project.rs` inspecting folders and cloning
-- `app/ui/settings.js` Settings page, `activity.js` Activity panel, `project.js` adding projects, `usage.js` memory and port lists
-- `agents.rs` and `app/ui/agents.js` finding agents, model lists, launch arguments, and the picker
+- `app/web/settings.ts` Settings page, `activity.ts` Activity panel, `project.ts` adding projects, `usage.ts` memory and port lists
+- `agents.rs` and `app/web/agents.ts` finding agents, model lists, launch arguments, and the picker
 - `sessions.rs` reading and searching Claude conversations, tab titles
-- `lang.rs` and `app/ui/lang.js` display language, `locales/` translations
+- `lang.rs` and `app/web/lang.ts` display language, `locales/` translations
+- `app/web/api.d.ts` declarations generated from the Rust types. Regenerate them with `UPDATE_API=1 cargo test -p minnow-app api`. `app/web/types.d.ts` types used only by the window
 - `platform.rs` OS-specific code, `vendor/conpty` Microsoft's newer ConPTY (MIT)
 - `spikes/` programs from the first verification step, `spikes/gui/cdp.py` a tool to drive and capture the GUI, `spikes/tui` the old TUI (not built)
 

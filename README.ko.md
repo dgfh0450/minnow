@@ -28,9 +28,12 @@ Git과 에이전트가 하나 이상 설치되고 로그인돼 있어야 한다.
 
 ## 빌드해서 시작
 
-Rust가 필요하다. Node와 Zig는 없어도 된다.
+Rust와 Node 26 LTS가 필요하다. Node 버전은 [nvm](https://github.com/coreybutler/nvm-windows)으로 맞출 수 있다.
 
 ```
+nvm install 26
+nvm use 26
+npm ci
 cargo build --release --workspace
 target/release/minnow
 ```

@@ -19,11 +19,12 @@
 ## 빌드해서 시작
 
 ```
+npm ci                              # 처음 한 번. Node 26 LTS
 cargo build --release --workspace   # target/release/minnow, minnow-app
 minnow                              # 창을 연다. 데몬은 필요할 때 자동으로 뜬다
 ```
 
-Node와 Zig는 필요 없다. 빌드할 때 libghostty-vt 공식 사전 빌드를 내려받는다. Windows는 WebView2가 있어야 한다 (Windows 11에는 들어 있다).
+Node 26 LTS가 필요하고 Zig는 필요 없다. Node는 창 코드(`app/web/*.ts`)를 검사하고 JavaScript로 바꾸는 데만 쓰며, 설치해서 쓰는 사람에게는 필요 없다. 버전은 `.nvmrc`에 적혀 있다. nvm이 있으면 `nvm install 26`, `nvm use 26`으로 맞춘다. 형식이 맞지 않으면 `cargo build`가 멈춘다. 빌드할 때 libghostty-vt 공식 사전 빌드를 내려받는다. Windows는 WebView2가 있어야 한다 (Windows 11에는 들어 있다).
 옮길 때는 `minnow`와 `minnow-app`을 같은 폴더에 둔다. Windows는 `conpty.dll`, `OpenConsole.exe`도 함께 옮긴다.
 뒤의 두 파일이 없으면 터미널 안의 이미지만 보이지 않는다.
 
@@ -170,14 +171,15 @@ Codex와 Antigravity는 터미널로 보내는 상태 신호(OSC 7501)를 읽으
 - `daemon.rs` PTY, 탭, 메시지함, 대기열
 - `status.rs` 상태 감지, `term.rs` 터미널 해석(libghostty-vt를 쓰는 유일한 곳)
 - `proto.rs` 통신 형식, `panel.rs` 파일 트리, 변경 목록, 파일 열기와 저장
-- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/ui/term.js` 터미널 그리기와 입력, `app/ui/editor.js` 파일 편집기(`app/ui/vendor/monaco`), `app/ui/sheet.js`와 `src/sheet.rs` 표 뷰어, `app/ui/side.js` 왼쪽 목록, `app/ui/newwork.js` 새 작업 창, `app/ui/viewer.js` 미리보기와 안내(`app/ui/vendor/markdown`), `app/ui/history.js` 세션 기록, `app/ui/files.js` 파일 메뉴·빨리 열기·내용 검색·아이콘(`app/ui/vendor/material-icons`), `app/ui/tasks.js` 작업 화면, `app/ui/app.js` 나머지 화면
+- `app/src/main.rs` 창과 데몬을 잇는 코드, `app/web/term.ts` 터미널 그리기와 입력, `app/web/editor.ts` 파일 편집기(`app/ui/vendor/monaco`), `app/web/sheet.ts`와 `src/sheet.rs` 표 뷰어, `app/web/side.ts` 왼쪽 목록, `app/web/newwork.ts` 새 작업 창, `app/web/viewer.ts` 미리보기와 안내(`app/ui/vendor/markdown`), `app/web/history.ts` 세션 기록, `app/web/files.ts` 파일 메뉴·빨리 열기·내용 검색·아이콘(`app/ui/vendor/material-icons`), `app/web/tasks.ts` 작업 화면, `app/web/app.ts` 나머지 화면
 - `git.rs` worktree와 diff, `workspace.rs` 이름 짓기·준비·삭제 확인, `github.rs` PR과 이슈
 - `files.rs` 파일 목록, 내용 검색(`git grep`), 만들기·이름 바꾸기·지우기
 - `usage.rs` 탭별 메모리와 포트, `project.rs` 고른 폴더 살피기와 복제
-- `app/ui/settings.js` 설정 페이지, `activity.js` 활동 패널, `project.js` 프로젝트 추가, `usage.js` 메모리와 포트 목록
-- `agents.rs`와 `app/ui/agents.js` 에이전트 찾기, 모델 목록, 실행 인자, 고르는 화면
+- `app/web/settings.ts` 설정 페이지, `activity.ts` 활동 패널, `project.ts` 프로젝트 추가, `usage.ts` 메모리와 포트 목록
+- `agents.rs`와 `app/web/agents.ts` 에이전트 찾기, 모델 목록, 실행 인자, 고르는 화면
 - `sessions.rs` Claude 대화 기록 읽기와 검색, 탭 제목
-- `lang.rs`와 `app/ui/lang.js` 표시 언어, `locales/` 번역
+- `lang.rs`와 `app/web/lang.ts` 표시 언어, `locales/` 번역
+- `app/web/api.d.ts` Rust 형식에서 자동으로 만든 선언. `UPDATE_API=1 cargo test -p minnow-app api`로 다시 만든다. `app/web/types.d.ts` 창에서만 쓰는 형식
 - `platform.rs` OS별 코드, `vendor/conpty` Microsoft의 새 ConPTY (MIT)
 - `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)
 

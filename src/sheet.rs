@@ -13,6 +13,7 @@ const MAX_COLS: u32 = 256;
 const MAX_CELLS: usize = 400_000;
 
 #[derive(Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Sheet {
     pub names: Vec<Name>,
     /// 읽은 시트의 번호.
@@ -24,6 +25,8 @@ pub struct Sheet {
 }
 
 #[derive(Debug, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "SheetName"))]
 pub struct Name {
     pub name: String,
     pub hidden: bool,

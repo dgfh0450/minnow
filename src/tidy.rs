@@ -16,6 +16,7 @@ const PRETTIER: [&str; 24] = [
 ];
 
 #[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Tidied {
     pub tool: &'static str,
     pub text: String,

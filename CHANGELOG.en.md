@@ -2,6 +2,15 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.11.0 (2026-12-30)
+
+- The window code moved from JavaScript to TypeScript with the strictest checks on. The interface works the same as in 0.10.2.
+- The types shared by the window and the daemon are now generated from the Rust code. Changing only one side stops the build.
+- Every push to GitHub now runs checks and tests on Windows and Mac.
+- Fixed hover tooltips in the editor, which were on although they were meant to be off.
+- Fixed possible errors when opening the menu of a tab or worktree that had already gone.
+- Building from source now needs Node 26 LTS. People who use the installer don't need it.
+
 ## 0.10.2 (2026-12-30)
 
 - Executables no longer contain folder paths from the computer they were built on. Features are the same as in 0.10.1.
