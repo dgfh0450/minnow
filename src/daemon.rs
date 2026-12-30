@@ -380,6 +380,11 @@ impl Daemon {
     }
 
     fn save(&self) -> Result<()> {
+        self.save_cut(&[])
+    }
+
+    /// `cut`는 데몬이 꺼지며 끊긴 에이전트. 다음 데몬이 이어서 열지 묻도록 파일에만 적는다.
+    fn save_cut(&self, cut: &[String]) -> Result<()> {
         let saved = {
             let mut s = self.lock();
             if !s.dirty {
@@ -387,7 +392,12 @@ impl Daemon {
             }
             s.dirty = false;
             Saved {
-                agents: s.agents.iter().filter(|a| a.info.tab == Tab::Claude).map(|a| a.info.clone()).collect(),
+                agents: s
+                    .agents
+                    .iter()
+                    .filter(|a| a.info.tab == Tab::Claude)
+                    .map(|a| AgentInfo { interrupted: a.info.interrupted || cut.contains(&a.info.id), ..a.info.clone() })
+                    .collect(),
                 messages: s.messages.clone(),
                 next_agent: s.next_agent,
                 next_message: s.next_message,
@@ -1734,16 +1744,10 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             let d = d.clone();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(200));
-                // 다음 데몬이 이어서 열지 묻는다. 꺼지는 동안 GUI가 먼저 묻지 않게 알리지 않고 저장만 한다.
-                {
-                    let mut s = d.lock();
-                    for a in s.agents.iter_mut().filter(|a| cut.contains(&a.info.id)) {
-                        a.info.interrupted = true;
-                    }
-                    s.touch();
-                }
+                // 다음 데몬이 이어서 열지 묻는다. 지금 상태에 적으면 창이 꺼지는 데몬에 답할 수 있어 파일에만 적는다.
+                d.lock().touch();
                 // 그사이 들어온 메시지도 저장하고 끝낸다.
-                let _s = d.save();
+                let _ = d.save_cut(&cut);
                 std::process::exit(0);
             });
             Value::Null
