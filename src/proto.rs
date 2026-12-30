@@ -42,16 +42,16 @@ impl Status {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Preparing => "준비 중",
-            Self::Waiting => "순서 대기",
-            Self::Sleeping => "자는 중",
-            Self::Starting => "시작 중",
-            Self::Running => "실행 중",
-            Self::Working => "작업 중",
-            Self::Idle => "대기 중",
-            Self::NeedsApproval => "확인 필요",
-            Self::Exited => "종료됨",
-            Self::Failed => "실패",
+            Self::Preparing => t!("준비 중"),
+            Self::Waiting => t!("순서 대기"),
+            Self::Sleeping => t!("자는 중"),
+            Self::Starting => t!("시작 중"),
+            Self::Running => t!("실행 중"),
+            Self::Working => t!("작업 중"),
+            Self::Idle => t!("대기 중"),
+            Self::NeedsApproval => t!("확인 필요"),
+            Self::Exited => t!("종료됨"),
+            Self::Failed => t!("실패"),
         }
     }
 }
@@ -459,10 +459,10 @@ impl Client {
     pub fn call(&mut self, op: Op) -> Result<Value> {
         let mut line = serde_json::to_string(&Request { from: self.from.clone(), op })?;
         line.push('\n');
-        self.stream.get_mut().write_all(line.as_bytes()).context("데몬에 보내지 못함")?;
+        self.stream.get_mut().write_all(line.as_bytes()).context(t!("데몬에 보내지 못함"))?;
         let mut answer = String::new();
-        if self.stream.read_line(&mut answer).context("데몬 응답을 읽지 못함")? == 0 {
-            bail!("데몬이 연결을 끊음");
+        if self.stream.read_line(&mut answer).context(t!("데몬 응답을 읽지 못함"))? == 0 {
+            bail!("{}", t!("데몬이 연결을 끊음"));
         }
         match serde_json::from_str(&answer)? {
             Response::Ok(v) => Ok(v),

@@ -43,7 +43,7 @@ pub fn suggest_name(task: &str, home: &Path) -> Result<Name> {
     let schema = json!({
         "type": "object",
         "properties": {
-            "title": { "type": "string", "description": "작업을 한눈에 알 수 있는 한국어 줄글 제목. 25자 이내, 마침표 없이" },
+            "title": { "type": "string", "description": "Readable title that shows the task at a glance, written in the language of the task (a Korean task gets a Korean title). Up to 25 Korean or 45 Latin characters, no period" },
             "branch": { "type": "string", "description": "Short English kebab-case git branch name, 2-5 words, no prefix" }
         },
         "required": ["title", "branch"],
@@ -63,11 +63,11 @@ pub fn suggest_name(task: &str, home: &Path) -> Result<Name> {
 }
 
 fn parse_name(v: &Value) -> Result<Name> {
-    let field = |k: &str| v["structured_output"][k].as_str().with_context(|| format!("응답에 {k}가 없음"));
-    let title: String = field("title")?.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
-    let branch = slug(field("branch")?.trim_start_matches(PREFIX)).context("브랜치 이름을 만들 수 없음")?;
+    let field = |k: &str| v["structured_output"][k].as_str().with_context(|| tr!("응답에 {0}가 없음", k));
+    let title: String = field("title")?.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    let branch = slug(field("branch")?.trim_start_matches(PREFIX)).context(t!("브랜치 이름을 만들 수 없음"))?;
     if title.is_empty() {
-        bail!("제목이 비어 있음");
+        bail!("{}", t!("제목이 비어 있음"));
     }
     Ok(Name { title: title.chars().filter(|c| !c.is_control()).collect(), branch: format!("{PREFIX}{branch}") })
 }
@@ -102,8 +102,8 @@ pub fn output_fed(mut cmd: Command, input: Option<String>, limit: Duration) -> R
             b
         })
     }
-    let out = read(child.stdout.take().context("출력 없음")?);
-    let err = read(child.stderr.take().context("출력 없음")?);
+    let out = read(child.stdout.take().context(t!("출력 없음"))?);
+    let err = read(child.stderr.take().context(t!("출력 없음"))?);
     if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
         // 읽으면서 쓰는 프로그램과 서로 기다리지 않게 따로 넣는다.
         std::thread::spawn(move || std::io::Write::write_all(&mut pipe, text.as_bytes()));
@@ -116,7 +116,7 @@ pub fn output_fed(mut cmd: Command, input: Option<String>, limit: Duration) -> R
         if Instant::now() > end {
             let _ = child.kill();
             let _ = child.wait();
-            bail!("{}초 안에 끝나지 않음", limit.as_secs());
+            bail!("{}", tr!("{0}초 안에 끝나지 않음", limit.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(30));
     };
@@ -165,22 +165,22 @@ pub fn copy_files(root: &Path, to: &Path, files: &[String]) -> Result<Vec<(Strin
 /// worktree를 둘 폴더로 쓸 수 있는지 확인한다. 저장소 안쪽은 막는다.
 pub fn check_location(root: &Path, dir: &Path) -> Result<()> {
     if !dir.is_absolute() {
-        bail!("worktree 위치는 절대 경로여야 함");
+        bail!("{}", t!("worktree 위치는 절대 경로여야 함"));
     }
     let real = |p: &Path| -> Result<std::path::PathBuf> {
         let p = std::path::absolute(p)?;
-        let base = p.ancestors().find(|a| a.exists()).context("없는 드라이브")?;
+        let base = p.ancestors().find(|a| a.exists()).context(t!("없는 드라이브"))?;
         Ok(base.canonicalize()?.join(p.strip_prefix(base)?))
     };
     if dir.components().any(|c| c == Component::ParentDir) || real(dir)?.starts_with(real(root)?) {
-        bail!("worktree는 저장소 바깥에 두어야 함: {}", dir.display());
+        bail!("{}", tr!("worktree는 저장소 바깥에 두어야 함: {0}", dir.display()));
     }
     Ok(())
 }
 
 pub fn check_relative(f: &str) -> Result<()> {
     let ok = !f.is_empty() && Path::new(f).components().all(|c| matches!(c, Component::Normal(_)));
-    if ok { Ok(()) } else { bail!("저장소 안의 상대 경로가 아님: {f}") }
+    if ok { Ok(()) } else { bail!("{}", tr!("저장소 안의 상대 경로가 아님: {0}", f)) }
 }
 
 /// worktree를 지우면 잃는 것. 비어 있으면 그냥 지워도 된다.
@@ -190,14 +190,14 @@ pub fn removal_warnings(w: &git::Worktree, root: &Path, copied: &[(String, u64)]
     let (new, changed): (Vec<&str>, Vec<&str>) = status.lines().partition(|l| l.starts_with("??"));
     let list = |what: &str, lines: &[&str]| {
         let names: Vec<&str> = lines.iter().take(8).map(|l| l.get(3..).unwrap_or(l)).collect();
-        let more = if lines.len() > 8 { format!(" 외 {}개", lines.len() - 8) } else { String::new() };
-        format!("{what} {}개: {}{more}", lines.len(), names.join(", "))
+        let more = if lines.len() > 8 { tr!(" 외 {0}개", lines.len() - 8) } else { String::new() };
+        tr!("{0} {1}개: {2}{3}", what, lines.len(), names.join(", "), more)
     };
     if !changed.is_empty() {
-        warnings.push(list("커밋하지 않은 변경", &changed));
+        warnings.push(list(t!("커밋하지 않은 변경"), &changed));
     }
     if !new.is_empty() {
-        warnings.push(list("추적되지 않는 파일", &new));
+        warnings.push(list(t!("추적되지 않는 파일"), &new));
     }
     if !merged {
         let main = git::git(root, &["rev-parse", "HEAD"])?;
@@ -207,7 +207,7 @@ pub fn removal_warnings(w: &git::Worktree, root: &Path, copied: &[(String, u64)]
         }
         let n = git::git(&w.path, &args)?;
         if n.trim() != "0" {
-            warnings.push(format!("병합 안 된 커밋 {}개 (브랜치는 남음)", n.trim()));
+            warnings.push(tr!("병합 안 된 커밋 {0}개 (브랜치는 남음)", n.trim()));
         }
     }
     let edited: Vec<&str> = copied
@@ -216,7 +216,7 @@ pub fn removal_warnings(w: &git::Worktree, root: &Path, copied: &[(String, u64)]
         .map(|(f, _)| f.as_str())
         .collect();
     if !edited.is_empty() {
-        warnings.push(format!("복사한 뒤 고친 파일: {} (Git이 관리하지 않아 되살릴 수 없음)", edited.join(", ")));
+        warnings.push(tr!("복사한 뒤 고친 파일: {0} (Git이 관리하지 않아 되살릴 수 없음)", edited.join(", ")));
     }
     Ok(warnings)
 }

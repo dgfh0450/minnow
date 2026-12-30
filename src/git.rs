@@ -25,7 +25,7 @@ pub fn git_fed(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .context("git을 실행하지 못함")?;
+        .context(t!("git을 실행하지 못함"))?;
     if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
         // 먼저 끝난 git은 아래의 종료 코드로 알 수 있다.
         let _ = pipe.write_all(text.as_bytes());
@@ -40,7 +40,7 @@ pub fn git_fed(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String>
 /// worktree 안에서 불러도 원래 저장소의 루트를 돌려준다.
 pub fn main_root(cwd: &Path) -> Result<PathBuf> {
     let list = worktrees(cwd)?;
-    Ok(list.into_iter().next().context("worktree 목록이 비어 있음")?.path)
+    Ok(list.into_iter().next().context(t!("worktree 목록이 비어 있음"))?.path)
 }
 
 pub fn current_branch(cwd: &Path) -> Option<String> {
@@ -105,13 +105,13 @@ pub fn branches(cwd: &Path) -> Result<Vec<Branch>> {
 /// PR의 커밋을 받아 worktree를 만들 브랜치와 시작점을 돌려준다.
 pub fn fetch_pr(cwd: &Path, number: u64, branch: &str, fork: bool) -> Result<(String, Option<String>)> {
     let remotes = git(cwd, &["remote"])?;
-    let remote = remotes.lines().find(|r| *r == "origin").or(remotes.lines().next()).context("원격 저장소가 없음")?;
+    let remote = remotes.lines().find(|r| *r == "origin").or(remotes.lines().next()).context(t!("원격 저장소가 없음"))?;
     if remote.starts_with('-') {
-        bail!("쓸 수 없는 원격 이름: {remote}");
+        bail!("{}", tr!("쓸 수 없는 원격 이름: {0}", remote));
     }
     // fork의 브랜치 이름은 `main`일 수도 있어 그대로 쓰지 않는다.
     let local = if fork { format!("pr-{number}") } else { branch.to_string() };
-    git(cwd, &["check-ref-format", "--branch", &local]).context("잘못된 브랜치 이름")?;
+    git(cwd, &["check-ref-format", "--branch", &local]).context(t!("잘못된 브랜치 이름"))?;
     if git(cwd, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{local}")]).is_ok() {
         return Ok((local, None));
     }
@@ -138,9 +138,9 @@ pub fn create_worktree(cwd: &Path, dir: &Path, branch: &str, base: Option<&str>,
     static LOCK: Mutex<()> = Mutex::new(());
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if branch.starts_with('-') || base.is_some_and(|b| b.starts_with('-')) {
-        bail!("브랜치 이름은 '-'로 시작할 수 없음");
+        bail!("{}", t!("브랜치 이름은 '-'로 시작할 수 없음"));
     }
-    git(cwd, &["check-ref-format", "--branch", branch]).context("잘못된 브랜치 이름")?;
+    git(cwd, &["check-ref-format", "--branch", branch]).context(t!("잘못된 브랜치 이름"))?;
     let list = worktrees(cwd)?;
     if let (true, Some(w)) = (explicit, list.iter().find(|w| w.branch.as_deref() == Some(branch))) {
         return Ok(Created { path: w.path.clone(), branch: branch.into(), base_commit: None, is_new: false });
@@ -158,8 +158,8 @@ pub fn create_worktree(cwd: &Path, dir: &Path, branch: &str, base: Option<&str>,
             (b, dir.join(f))
         })
         .find(|(b, p)| !p.exists() && (explicit || !exists(b)))
-        .context("쓸 수 있는 이름이 없음")?;
-    let target = path.to_str().context("경로가 UTF-8이 아님")?;
+        .context(t!("쓸 수 있는 이름이 없음"))?;
+    let target = path.to_str().context(t!("경로가 UTF-8이 아님"))?;
     let old = exists(&branch);
     if old {
         git(cwd, &["worktree", "add", target, &branch])?;
@@ -184,16 +184,16 @@ pub fn find_worktree(cwd: &Path, target: &str) -> Result<Worktree> {
         .into_iter()
         .skip(1)
         .find(|w| w.branch.as_deref() == Some(target) || same(&w.path))
-        .with_context(|| format!("worktree를 찾지 못함: {target}"))
+        .with_context(|| tr!("worktree를 찾지 못함: {0}", target))
 }
 
 /// worktree 폴더 전체를 지운다. 브랜치는 남긴다. 확인은 호출한 쪽이 먼저 한다.
 pub fn remove_worktree(root: &Path, w: &Worktree) -> Result<()> {
     if w.locked {
-        bail!("git worktree lock으로 잠긴 worktree");
+        bail!("{}", t!("git worktree lock으로 잠긴 worktree"));
     }
     if root.starts_with(&w.path) {
-        bail!("원래 저장소를 포함한 폴더는 지울 수 없음");
+        bail!("{}", t!("원래 저장소를 포함한 폴더는 지울 수 없음"));
     }
     // 이름부터 바꿔 본다. 사용 중인 파일이 있으면 여기서 실패하므로 반쯤 지워지지 않는다.
     let trash = w.path.with_file_name(format!(".minnow-deleting-{}", crate::proto::now_ms()));
@@ -207,11 +207,11 @@ pub fn remove_worktree(root: &Path, w: &Worktree) -> Result<()> {
         renamed = std::fs::rename(&w.path, &trash);
     }
     renamed
-        .with_context(|| format!("다른 프로그램이 {}를 쓰고 있어 지우지 못함", w.path.display()))?;
-    let path = w.path.to_str().context("경로가 UTF-8이 아님")?;
+        .with_context(|| tr!("다른 프로그램이 {0}를 쓰고 있어 지우지 못함", w.path.display()))?;
+    let path = w.path.to_str().context(t!("경로가 UTF-8이 아님"))?;
     git(root, &["worktree", "remove", "--force", path])?;
     // 심볼릭 링크와 junction은 링크만 지우고 대상은 따라가지 않는다.
-    std::fs::remove_dir_all(&trash).with_context(|| format!("일부를 지우지 못함: {}", trash.display()))
+    std::fs::remove_dir_all(&trash).with_context(|| tr!("일부를 지우지 못함: {0}", trash.display()))
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -226,7 +226,7 @@ pub fn diff(cwd: &Path, base: Option<&str>) -> Result<Vec<DiffLine>> {
     let text = git(&root, &["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base.unwrap_or("HEAD")])?;
     let mut lines = parse_diff(&text);
     for file in git(&root, &["ls-files", "-z", "--others", "--exclude-standard"])?.split('\0').filter(|f| !f.is_empty()) {
-        lines.push(DiffLine { text: format!("새 파일 {file}"), at: None });
+        lines.push(DiffLine { text: format!("untracked {file}"), at: None });
         let path = root.join(file);
         let small = path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() < 256 * 1024);
         match std::fs::read_to_string(&path) {
@@ -235,7 +235,7 @@ pub fn diff(cwd: &Path, base: Option<&str>) -> Result<Vec<DiffLine>> {
                     .enumerate()
                     .map(|(i, l)| DiffLine { text: format!("+{l}"), at: Some((file.to_string(), i + 1)) }),
             ),
-            _ => lines.push(DiffLine { text: "(내용 생략)".into(), at: None }),
+            _ => lines.push(DiffLine { text: t!("(내용 생략)").into(), at: None }),
         }
     }
     Ok(lines)

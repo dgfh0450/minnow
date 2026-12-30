@@ -171,7 +171,7 @@ class Term {
     this.area = document.createElement('textarea');
     for (const k of ['autocapitalize', 'autocomplete', 'autocorrect']) this.area.setAttribute(k, 'off');
     this.area.spellcheck = false;
-    this.area.setAttribute('aria-label', '터미널 입력');
+    this.area.setAttribute('aria-label', tr('터미널 입력'));
     box.append(this.canvas, this.area);
     this.frame = null;
     this.rows = [];     // 줄마다 마지막으로 그린 내용
@@ -421,7 +421,7 @@ class Term {
       this.link = { ...l, seen: this.linkText(l) };
       const own = this.frame?.mouse;
       this.box.style.cursor = 'pointer';
-      this.box.title = own ? `${MAC ? '⌘' : 'Ctrl'}+클릭으로 열기` : '';
+      this.box.title = own && l.url ? tr`${MAC ? '⌘' : 'Ctrl'}+클릭으로 열기` : '';
       return this.draw();
     }
   }
@@ -514,7 +514,10 @@ class Term {
       const [x, y] = this.cell(e);
       this.on.input(`\x1b[<${code};${x + 1};${y + 1}${end}`);
     };
-    let held = null; // 'select' 또는 프로그램에 전하는 버튼 번호
+    let held = null; // 'select', 프로그램에 전하는 버튼 번호, 또는 'file'(파일 이름을 누른 채 아직 끌지 않음)
+    // Claude Code처럼 마우스를 직접 쓰는 화면에서도 파일 이름은 우리가 연다. 글을 쓰는 줄은 커서를 옮기는 클릭이라 넘긴다.
+    const file = e => e.button === 0 && !e.altKey && this.link?.path && !this.link.rows[this.frame.cursor?.[1]];
+    let first = null;
     box.addEventListener('pointerdown', e => {
       e.preventDefault();
       this.focus();
@@ -522,6 +525,8 @@ class Term {
       if (this.link && e.button === 0 && (MAC ? e.metaKey : e.ctrlKey)) return this.on.open(this.link);
       box.setPointerCapture(e.pointerId);
       if (this.frame?.mouse && !e.shiftKey) {
+        this.last = this.cell(e);
+        if (file(e)) { held = 'file'; first = e; this.pressed = this.link; return; }
         held = e.button;
         report(held, e, 'M');
       } else if (e.button === 0) {
@@ -537,12 +542,14 @@ class Term {
       const at = this.cell(e);
       if (this.last && at[0] === this.last[0] && at[1] === this.last[1]) return;
       this.last = at;
+      if (held === 'file') report(held = 0, first, 'M'); // 끌기 시작했으니 미뤄 둔 누름부터 전한다.
       if (held !== 'select') return report(held + 32, e, 'M');
       this.sel = { a: this.from, b: at };
       this.draw();
     });
     const up = e => {
-      if (held !== null && held !== 'select') report(held, e, 'm');
+      if (held === 'file') { if (e.type === 'pointerup') this.on.open(this.pressed); }
+      else if (held !== null && held !== 'select') report(held, e, 'm');
       // 끌지 않고 누르기만 했으면 연다.
       else if (held === 'select' && e.type === 'pointerup' && !this.sel && this.pressed && this.pressed === this.link) this.on.open(this.link);
       held = null;

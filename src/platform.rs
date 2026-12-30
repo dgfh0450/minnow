@@ -12,10 +12,10 @@ use interprocess::local_socket::{Listener, ListenerOptions, Name, Stream, prelud
 pub fn home() -> Result<PathBuf> {
     let dir = match env::var_os("MINNOW_HOME") {
         Some(p) => std::path::absolute(p)?,
-        None => env::home_dir().context("홈 폴더를 찾을 수 없음")?.join(".minnow"),
+        None => env::home_dir().context(t!("홈 폴더를 찾을 수 없음"))?.join(".minnow"),
     };
     if !dir.is_dir() {
-        fs::create_dir_all(&dir).with_context(|| format!("{} 생성 실패", dir.display()))?;
+        fs::create_dir_all(&dir).with_context(|| tr!("{0} 생성 실패", dir.display()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -62,7 +62,7 @@ fn program() -> Result<PathBuf> {
     let exe = env::current_exe()?;
     if exe.file_stem().is_some_and(|s| s == "minnow-app") {
         let cli = exe.with_file_name(format!("minnow{}", env::consts::EXE_SUFFIX));
-        anyhow::ensure!(cli.is_file(), "{}가 없음. minnow-app과 같은 폴더에 두세요", cli.display());
+        anyhow::ensure!(cli.is_file(), "{}", tr!("{0}가 없음. minnow-app과 같은 폴더에 두세요", cli.display()));
         return Ok(cli);
     }
     Ok(exe)
@@ -134,7 +134,7 @@ pub struct Group(std::os::windows::io::OwnedHandle);
 #[cfg(windows)]
 impl Group {
     pub fn new(child: &dyn portable_pty::Child) -> io::Result<Self> {
-        Self::hold(child.as_raw_handle().ok_or_else(|| io::Error::other("프로세스 핸들 없음"))?)
+        Self::hold(child.as_raw_handle().ok_or_else(|| io::Error::other(t!("프로세스 핸들 없음")))?)
     }
 
     pub fn of(child: &std::process::Child) -> io::Result<Self> {
@@ -204,7 +204,7 @@ pub struct Group(i32);
 impl Group {
     pub fn new(child: &dyn portable_pty::Child) -> io::Result<Self> {
         // portable-pty가 setsid를 호출하므로 pid가 곧 프로세스 그룹이다.
-        child.process_id().map(|p| Self(p as i32)).ok_or_else(|| io::Error::other("pid 없음"))
+        child.process_id().map(|p| Self(p as i32)).ok_or_else(|| io::Error::other(t!("pid 없음")))
     }
 
     /// `own_group`으로 띄운 것이어야 한다.
@@ -232,7 +232,7 @@ impl Awake {
     pub fn new() -> io::Result<Self> {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, System::Power::*, System::Threading::*};
-        let mut why: Vec<u16> = "minnow: 에이전트가 일하는 중\0".encode_utf16().collect();
+        let mut why: Vec<u16> = t!("minnow: 에이전트가 일하는 중\0").encode_utf16().collect();
         let context = REASON_CONTEXT {
             Version: 0,
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
@@ -287,7 +287,7 @@ impl Awake {
         // 권한이 없으면 바로 끝난다.
         std::thread::sleep(std::time::Duration::from_millis(50));
         match child.try_wait()? {
-            Some(s) => Err(io::Error::other(format!("잠자기 방지 명령이 끝남: {s}"))),
+            Some(s) => Err(io::Error::other(tr!("잠자기 방지 명령이 끝남: {0}", s))),
             None => Ok(Self(child)),
         }
     }
@@ -323,10 +323,10 @@ pub fn listening(pids: &[u32]) -> Result<Vec<(u32, std::net::IpAddr, u16)>> {
                 return Ok((0..n).map(|i| unsafe { first.add(i).read_unaligned() }).collect());
             }
             // 122: 버퍼가 작음. 그사이 늘 수 있어 넉넉히 잡는다.
-            anyhow::ensure!(code == 122, "포트 목록을 읽지 못함 (코드 {code})");
+            anyhow::ensure!(code == 122, "{}", tr!("포트 목록을 읽지 못함 (코드 {0})", code));
             size += 4096;
         }
-        anyhow::bail!("포트 목록이 계속 바뀜")
+        anyhow::bail!("{}", t!("포트 목록이 계속 바뀜"))
     }
     let port = |p: u32| u16::from_be(p as u16);
     let four = unsafe { rows::<MIB_TCPROW_OWNER_PID>(AF_INET, std::mem::offset_of!(MIB_TCPTABLE_OWNER_PID, table)) }?;
@@ -373,7 +373,7 @@ pub fn listening(pids: &[u32]) -> Result<Vec<(u32, std::net::IpAddr, u16)>> {
     }
     let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     // 하나도 없으면 실패로 끝나므로 결과만 읽는다.
-    let out = Command::new("/usr/sbin/lsof").args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-p", &list]).output().context("lsof를 실행하지 못함")?;
+    let out = Command::new("/usr/sbin/lsof").args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-p", &list]).output().context(t!("lsof를 실행하지 못함"))?;
     Ok(parse_lsof(&String::from_utf8_lossy(&out.stdout)))
 }
 
@@ -403,13 +403,13 @@ pub fn terminate(pid: u32, check: impl FnOnce() -> Result<()>) -> Result<()> {
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
     let h = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
     if h.is_null() {
-        return Err(io::Error::last_os_error()).context("이미 끝났거나 끌 수 없는 프로세스");
+        return Err(io::Error::last_os_error()).context(t!("이미 끝났거나 끌 수 없는 프로세스"));
     }
     // 핸들을 쥐고 있는 동안에는 이 PID가 다른 프로세스에 다시 쓰이지 않는다.
     let h = unsafe { OwnedHandle::from_raw_handle(h) };
     check()?;
     if unsafe { TerminateProcess(h.as_raw_handle(), 1) } == 0 {
-        return Err(io::Error::last_os_error()).context("끄지 못함");
+        return Err(io::Error::last_os_error()).context(t!("끄지 못함"));
     }
     Ok(())
 }
@@ -419,7 +419,7 @@ pub fn terminate(pid: u32, check: impl FnOnce() -> Result<()>) -> Result<()> {
     check()?;
     // 서버가 정리하고 끝낼 수 있게 한다.
     if unsafe { libc::kill(pid as i32, libc::SIGTERM) } != 0 {
-        return Err(io::Error::last_os_error()).context("끄지 못함");
+        return Err(io::Error::last_os_error()).context(t!("끄지 못함"));
     }
     Ok(())
 }
@@ -437,35 +437,35 @@ pub fn trash(path: &Path) -> Result<()> {
     op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16;
     let code = unsafe { SHFileOperationW(&mut op) };
     if op.fAnyOperationsAborted != 0 {
-        anyhow::bail!("취소했습니다");
+        anyhow::bail!("{}", t!("취소했습니다"));
     }
-    anyhow::ensure!(code == 0 && path.symlink_metadata().is_err(), "휴지통으로 보내지 못함 (코드 {code})");
+    anyhow::ensure!(code == 0 && path.symlink_metadata().is_err(), "{}", tr!("휴지통으로 보내지 못함 (코드 {0})", code));
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn trash(path: &Path) -> Result<()> {
-    let home = env::home_dir().context("홈 폴더를 알 수 없음")?;
+    let home = env::home_dir().context(t!("홈 폴더를 알 수 없음"))?;
     let bin = if cfg!(target_os = "macos") { home.join(".Trash") } else { home.join(".local/share/Trash/files") };
-    let name = path.file_name().context("잘못된 경로")?.to_string_lossy().into_owned();
+    let name = path.file_name().context(t!("잘못된 경로"))?.to_string_lossy().into_owned();
     let to = (0..1000)
         .map(|n| bin.join(if n == 0 { name.clone() } else { format!("{name} {n}") }))
         .find(|p| p.symlink_metadata().is_err())
-        .context("휴지통에 같은 이름이 너무 많음")?;
-    fs::rename(path, to).context("휴지통으로 보내지 못함")
+        .context(t!("휴지통에 같은 이름이 너무 많음"))?;
+    fs::rename(path, to).context(t!("휴지통으로 보내지 못함"))
 }
 
 /// 기본 앱으로 열거나(`reveal`이면 폴더에서 보여 주거나) 브라우저로 주소를 연다.
 pub fn open_outside(target: &str, reveal: bool) -> Result<()> {
     let web = target.starts_with("https://") || target.starts_with("http://");
     if target.contains(['"', '\n', '\r']) || (web && target.contains(char::is_whitespace)) {
-        anyhow::bail!("열 수 없는 주소");
+        anyhow::bail!("{}", t!("열 수 없는 주소"));
     }
     if !web && !Path::new(target).is_absolute() {
-        anyhow::bail!("열 수 없는 경로");
+        anyhow::bail!("{}", t!("열 수 없는 경로"));
     }
     if !web && !Path::new(target).exists() {
-        anyhow::bail!("파일이 없음");
+        anyhow::bail!("{}", t!("파일이 없음"));
     }
     #[cfg(windows)]
     let mut cmd = {
@@ -484,7 +484,7 @@ pub fn open_outside(target: &str, reveal: bool) -> Result<()> {
         c.arg(target);
         c
     };
-    cmd.stdin(Stdio::null()).spawn().context("열지 못함")?;
+    cmd.stdin(Stdio::null()).spawn().context(t!("열지 못함"))?;
     Ok(())
 }
 

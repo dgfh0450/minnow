@@ -12,7 +12,7 @@
   --checker: #131313; --btn: #333; --btn-hover: #3e3e3e; --btn-on: #505050; --pop: #262626; --toast: #333; --strong: #3a3a3a; --edge: #3d3d3d;
   --edge-2: #444; --edge-3: #4a4a4a; --off: #4a4a4a; --knob: #ddd; --chosen: #404040; --chosen-2: #4a4a4a; --trough: #222; --input: #222;
   --input-2: #202020; --code: #1b1b1b; --deep: #161616; --aux: #1b1d22; --rows: #191919; --over: #2a2a2a; --session: #232323; --ref: #2b2b2b;
-  --kbd: #2c2c2c; --file-on: #303030; --result: #383838; --tools: #454545; --flag: #3d5478; --pick: #37414f; --pick-2: #2b3644; --pick-3: #262b36;
+  --kbd: #2c2c2c; --file-on: #303030; --result: #383838; --tools: #454545; --flag: #3d5478; --found: rgb(230 200 80 / .32); --found-now: rgb(255 170 40 / .75); --pick: #37414f; --pick-2: #2b3644; --pick-3: #262b36;
   --pick-4: #26303f; --chip: #262d38; --chip-edge: #4a5a75; --found: #37506e; --dim: #6b6b6b; --text-2: #c0c0c0; --text-3: #c9c9c9; --thumb: #555;
   --edge-4: #555; --edge-5: #666; --dot: #777; --note: #40320f; --note-text: #f5d88a; --mark: #6b5514; --ask-edge: #7a6420; --hunk: #181c22;
   --hunk-text: #7f8ea3; --add: #2c3a24; --del: #4b1c1c; --bad: #2a1917; --bad-edge: #6e3430; --bad-edge-2: #8a3b35; --bad-edge-3: #7a403b;
@@ -33,7 +33,7 @@
   --checker: #e9e9e9; --btn: #e6e6e6; --btn-hover: #dadada; --btn-on: #cfcfcf; --pop: #ffffff; --toast: #ffffff; --strong: #e2e2e2; --edge: #d0d0d0;
   --edge-2: #cfcfcf; --edge-3: #cacaca; --off: #b8b8b8; --knob: #ffffff; --chosen: #ffffff; --chosen-2: #ffffff; --trough: #ebebeb; --input: #ffffff;
   --input-2: #ffffff; --code: #f6f6f6; --deep: #ffffff; --aux: #eef0f3; --rows: #fafafa; --over: #efefef; --session: #ededed; --ref: #e8e8e8;
-  --kbd: #f0f0f0; --file-on: #e0e0e0; --result: #ececec; --tools: #ffffff; --flag: #3b73c4; --pick: #d5e3f8; --pick-2: #e0ebfb; --pick-3: #e6eefb;
+  --kbd: #f0f0f0; --file-on: #e0e0e0; --result: #ececec; --tools: #ffffff; --flag: #3b73c4; --found: rgb(255 214 60 / .45); --found-now: rgb(255 160 30 / .7); --pick: #d5e3f8; --pick-2: #e0ebfb; --pick-3: #e6eefb;
   --pick-4: #e0ebfb; --chip: #e9f0fb; --chip-edge: #a9c3e8; --found: #c4dafa; --dim: #8a8a8a; --text-2: #444444; --text-3: #3a3a3a; --thumb: #c1c1c1;
   --edge-4: #c4c4c4; --edge-5: #999999; --dot: #9a9a9a; --note: #fff2cc; --note-text: #6b4e00; --mark: #ffe58a; --ask-edge: #d9b84a; --hunk: #f1f5fa;
   --hunk-text: #57606a; --add: #dff5dc; --del: #ffe3e0; --bad: #fff2f0; --bad-edge: #e8b4ae; --bad-edge-2: #d9796f; --bad-edge-3: #e0a29b;
@@ -515,3 +515,4 @@ dialog.huge { width: 94vw; } .huge .image-view { height: 72vh; }
 /* 모든 곳에 고정한 탭은 색 칸과 지구본, 이 worktree에만 고정한 탭은 회색 핀 */
 .strip.all { flex: 0 0 auto; max-width: 50%; } .strip.all .tab { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); } .strip.all .tab:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); } .strip.all .tab.on { background: color-mix(in srgb, var(--accent) 42%, transparent); } .strip.all .pin { color: var(--accent); } .strip.all .tab.on .pin { color: var(--text); }
 .tab-line { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--frame); } .tab .from { flex: 0 1 auto; min-width: 0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--muted); }
+.page-find { z-index: 3; } ::highlight(found) { background-color: var(--found); } ::highlight(found-now) { background-color: var(--found-now); }

@@ -175,8 +175,8 @@ pub fn stop_port(client: &mut Client, agent: &str, pid: u32, port: u16) -> Resul
     platform::terminate(pid, || {
         let now = ports(client)?;
         let p = now.iter().find(|p| p.agent == agent && p.pid == pid && p.port == port);
-        let p = p.context("이미 끝났거나 다른 프로그램으로 바뀌었습니다")?;
-        ensure!(p.can_stop, "Claude나 셸은 여기서 끄지 않습니다. 탭을 닫으세요");
+        let p = p.context(t!("이미 끝났거나 다른 프로그램으로 바뀌었습니다"))?;
+        ensure!(p.can_stop, "{}", t!("Claude나 셸은 여기서 끄지 않습니다. 탭을 닫으세요"));
         Ok(())
     })
 }

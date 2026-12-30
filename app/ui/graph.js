@@ -13,7 +13,7 @@ function openGraph(id) {
   if (!x?.path) return;
   const old = docsOf(st.space).find(d => d.kind === 'graph');
   if (old) return selectTab(old.id);
-  const d = { id: 'graph', kind: 'graph', title: 'Git 그래프', pinned: true, notes: new Map(), cwd: x.path, root: projectKey(x),
+  const d = { id: 'graph', kind: 'graph', title: tr('Git 그래프'), pinned: true, notes: new Map(), cwd: x.path, root: projectKey(x),
     pick: pickOf(x.path), commits: [], rows: [], refs: [], details: new Map(), sel: null, no: 0, at: 0, drawn: 0, wide: 1 };
   openDoc(d);
   loadGraph(d);
@@ -105,16 +105,16 @@ function refBadge(d, ref) {
   const x = spaceAt(d, ref), kind = refKind(ref), name = refName(ref), top = x && urgent(tabsOf(x.id)), now = x?.id === st.space;
   const label = [icon({ head: 'branch', remote: 'github', tag: 'tag' }[kind]), h('span', {}, name)];
   if (!x) return h(`span.ref.${kind}`, { title: name }, label);
-  return h(`button.ref.${kind}${now ? '.now' : ''}`, { title: `${name}\n${x.title}${top ? ` · ${LABEL[top.status]}` : ''}${now ? '\n지금 보고 있는 워크스페이스' : '\n누르면 이 워크스페이스로 전환'}`, onclick: e => { e.stopPropagation(); if (!now) selectSpace(x.id); } },
+  return h(`button.ref.${kind}${now ? '.now' : ''}`, { title: `${name}\n${x.title}${top ? ` · ${LABEL[top.status]}` : ''}${now ? tr('\n지금 보고 있는 워크스페이스') : tr('\n누르면 이 워크스페이스로 전환')}`, onclick: e => { e.stopPropagation(); if (!now) selectSpace(x.id); } },
     top && h(`span.dot.${top.status}`), label);
 }
 
-const day = (at, full) => new Date(at * 1000).toLocaleString('ko', full ? { dateStyle: 'long', timeStyle: 'short' } : { year: '2-digit', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const day = (at, full) => new Date(at * 1000).toLocaleString(LANG, full ? { dateStyle: 'long', timeStyle: 'short' } : { year: '2-digit', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 function commitMenu(e, d, c) {
   const x = (d.names.get(c.id) || []).map(r => spaceAt(d, r)).find(x => x && x.id !== st.space);
-  menu(e, [['변경 내용 보기', () => openCommitDiff(d, c)], x && [`워크스페이스로 전환: ${x.title}`, () => selectSpace(x.id)], '-',
-    ['커밋 해시 복사', () => copyText(c.id)], ['커밋 메시지 복사', async () => { const v = await commitDetail(d, c.id); copyText(v?.message || c.subject); }],
-    d.web && ['브라우저에서 커밋 열기', () => openWeb(d.web + c.id)]]);
+  menu(e, [[tr('변경 내용 보기'), () => openCommitDiff(d, c)], x && [tr`워크스페이스로 전환: ${x.title}`, () => selectSpace(x.id)], '-',
+    [tr('커밋 해시 복사'), () => copyText(c.id)], [tr('커밋 메시지 복사'), async () => { const v = await commitDetail(d, c.id); copyText(v?.message || c.subject); }],
+    d.web && [tr('브라우저에서 커밋 열기'), () => openWeb(d.web + c.id)]]);
 }
 async function commitDetail(d, id) {
   const old = d.details.get(id);
@@ -142,7 +142,7 @@ async function openCommitDiff(d, c, file) {
   if (old) { old.jump = file; return selectTab(id); }
   try {
     const lines = await invoke('git_commit_diff', { cwd: d.cwd, id: c.id });
-    if (!lines.length) return toast('이 커밋에는 파일 변경 사항이 없습니다');
+    if (!lines.length) return toast(tr('이 커밋에는 파일 변경 사항이 없습니다'));
     openDoc({ id, kind: 'diff', commit: c, title: `${c.id.slice(0, 7)} ${c.subject}`, root: st.changes?.root || d.cwd, stamp: id, lines, notes: new Map(), jump: file });
   } catch (e) { fail(e); }
 }
@@ -159,17 +159,17 @@ function graphFilter(e, d) {
     const on = Array.isArray(d.pick) ? d.pick : [], rank = r => 'hrt'.indexOf(refKind(r)[0]);
     const names = [...new Set([...on, ...d.refs.map(r => r.name)])].filter(n => refName(n).toLowerCase().includes(q.toLowerCase()))
       .sort((a, b) => on.includes(b) - on.includes(a) || rank(a) - rank(b) || refName(a).localeCompare(refName(b)));
-    return [choices('보기', on.length ? 'some' : d.pick, { head: '현재 브랜치', all: '모든 브랜치', ...(on.length ? { some: `선택 ${on.length}개` } : {}) }, v => v !== 'some' && setPick(d, v)),
-      h('h5', {}, h('span.fill', {}, '선택한 브랜치만 보기')),
-      h('input.find', { value: q, placeholder: '브랜치 및 태그 검색', spellcheck: false, oninput: e => { q = e.target.value; if (!e.isComposing) redraw(); } }),
+    return [choices(tr('보기'), on.length ? 'some' : d.pick, { head: tr('현재 브랜치'), all: tr('모든 브랜치'), ...(on.length ? { some: tr`선택 ${on.length}개` } : {}) }, v => v !== 'some' && setPick(d, v)),
+      h('h5', {}, h('span.fill', {}, tr('선택한 브랜치만 보기'))),
+      h('input.find', { value: q, placeholder: tr('브랜치 및 태그 검색'), spellcheck: false, oninput: e => { q = e.target.value; if (!e.isComposing) redraw(); } }),
       h('div.projects', {}, names.slice(0, 100).map(n => h('label.check', {}, h('input', { type: 'checkbox', checked: on.includes(n), onchange: () => setPick(d, on.includes(n) ? on.filter(x => x !== n) : [...on, n]) }),
-        h('span', {}, refName(n), h('small', {}, { head: '', remote: '원격', tag: '태그' }[refKind(n)])))), names.length > 100 && h('small.hint', {}, `${names.length - 100}개 더 있습니다. 검색으로 좁혀 보세요.`), !names.length && h('small.hint', {}, '일치하는 항목이 없습니다.'))];
+        h('span', {}, refName(n), h('small', {}, { head: '', remote: tr('원격'), tag: tr('태그') }[refKind(n)])))), names.length > 100 && h('small.hint', {}, tr`${names.length - 100}개 더 있습니다. 검색으로 좁혀 보세요.`), !names.length && h('small.hint', {}, tr('일치하는 항목이 없습니다.')))];
   });
 }
 
 function drawGraph(d) {
   part($('doc'), ['graph', st.space], () => {
-    const scroll = h('div.scroll.commits', { tabIndex: 0, role: 'listbox', 'aria-label': '커밋', onscroll: () => drawCommits(d), onkeydown: e => {
+    const scroll = h('div.scroll.commits', { tabIndex: 0, role: 'listbox', 'aria-label': tr('커밋'), onscroll: () => drawCommits(d), onkeydown: e => {
       const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 15, PageUp: -15 }[e.key], i = d.places?.get(d.sel);
       if (by && d.commits.length) { e.preventDefault(); selectCommit(d, d.commits[Math.max(0, Math.min(d.commits.length - 1, i === undefined ? 0 : i + by))].id); }
       else if (e.key === 'Enter' && i !== undefined && e.target === scroll) openCommitDiff(d, d.commits[i]);
@@ -181,27 +181,27 @@ function drawGraph(d) {
   });
   const { bar, head, detail } = d.els, on = Array.isArray(d.pick);
   part(bar, [d.pick, d.commits.length, d.more, d.loading], () => [
-    h('button.btn.filter', { onclick: e => graphFilter(e, d) }, icon('filter'), on ? (d.pick.length === 1 ? refName(d.pick[0]) : `브랜치 ${d.pick.length}개`) : d.pick === 'all' ? '모든 브랜치' : '현재 브랜치'),
-    h('span.fill.dim', {}, d.loading ? '불러오는 중…' : d.commits.length ? `커밋 ${d.commits.length}개${d.more ? ' 이상' : ''}` : ''),
-    iconButton('refresh', '커밋 새로고침', () => { d.details.clear(); loadGraph(d); }, '.small')]);
+    h('button.btn.filter', { onclick: e => graphFilter(e, d) }, icon('filter'), on ? (d.pick.length === 1 ? refName(d.pick[0]) : tr`브랜치 ${d.pick.length}개`) : d.pick === 'all' ? tr('모든 브랜치') : tr('현재 브랜치')),
+    h('span.fill.dim', {}, d.loading ? tr('불러오는 중…') : d.commits.length ? tr`커밋 ${d.commits.length}개${d.more ? tr(' 이상') : ''}` : ''),
+    iconButton('refresh', tr('커밋 새로고침'), () => { d.details.clear(); loadGraph(d); }, '.small')]);
   d.els.scroll.parentElement.style.setProperty('--lanes', `${Math.min(216, Math.max(52, d.wide * LANE + 12))}px`);
-  part(head, 0, () => ['브랜치 / 태그', '그래프', '메시지', '작성자', '날짜'].map(t => h('span', {}, t)));
+  part(head, 0, () => [tr('브랜치 / 태그'), tr('그래프'), tr('메시지'), tr('작성자'), tr('날짜')].map(t => h('span', {}, t)));
   drawCommits(d);
   const c = d.commits[d.places?.get(d.sel)], v = c && d.details.get(c.id);
   detail.hidden = !c;
   part(detail, [c?.id, !!v?.files, v?.error, d.drawn], () => {
     if (!c) return [];
     const body = v?.message?.startsWith(c.subject) ? v.message.slice(c.subject.length).trim() : v?.message, names = d.names.get(c.id) || [];
-    return [h('header', {}, h('b.fill', {}, c.id.slice(0, 7)), d.web && iconButton('out', '브라우저에서 커밋 열기', () => openWeb(d.web + c.id), '.small'), iconButton('copy', '커밋 해시 복사', () => copyText(c.id), '.small'), iconButton('x', '닫기', () => selectCommit(d, null), '.small')),
-      h('h2', {}, c.subject || '(메시지 없음)'), names.length > 0 && h('div.labels', {}, names.map(n => refBadge(d, n))), body && h('div.text', {}, body),
-      h('dl', {}, h('dt', {}, '작성자'), h('dd', {}, h('span.with', {}, face(c.author || '?'), `${c.author} <${c.email}>`)), h('dt', {}, '날짜'), h('dd', {}, day(c.at, true)),
-        c.parents.length > 0 && [h('dt', {}, '부모 커밋'), h('dd', {}, c.parents.map(p => (d.places.has(p) ? h('button.seg.hash', { onclick: () => selectCommit(d, p) }, p.slice(0, 7)) : h('span.hash', {}, p.slice(0, 7)))))]),
-      h('h4', {}, h('span.fill', {}, v?.files ? `파일 ${v.files.length}` : '파일'), v?.files?.length > 0 && h('button.seg', { onclick: () => openCommitDiff(d, c) }, '모두 보기')),
-      v?.error ? h('div.failed', { role: 'alert' }, icon('warn'), h('div.fill.text', {}, `커밋 파일을 불러오지 못했습니다\n${v.error}`), h('button.btn', { onclick: () => { d.details.delete(c.id); commitDetail(d, c.id); } }, '다시 시도'))
-        : !v?.files ? h('p.dim', {}, '불러오는 중…') : !v.files.length ? h('p.dim', {}, '이 커밋에는 파일 변경 사항이 없습니다')
+    return [h('header', {}, h('b.fill', {}, c.id.slice(0, 7)), d.web && iconButton('out', tr('브라우저에서 커밋 열기'), () => openWeb(d.web + c.id), '.small'), iconButton('copy', tr('커밋 해시 복사'), () => copyText(c.id), '.small'), iconButton('x', tr('닫기'), () => selectCommit(d, null), '.small')),
+      h('h2', {}, c.subject || tr('(메시지 없음)')), names.length > 0 && h('div.labels', {}, names.map(n => refBadge(d, n))), body && h('div.text', {}, body),
+      h('dl', {}, h('dt', {}, tr('작성자')), h('dd', {}, h('span.with', {}, face(c.author || '?'), `${c.author} <${c.email}>`)), h('dt', {}, tr('날짜')), h('dd', {}, day(c.at, true)),
+        c.parents.length > 0 && [h('dt', {}, tr('부모 커밋')), h('dd', {}, c.parents.map(p => (d.places.has(p) ? h('button.seg.hash', { onclick: () => selectCommit(d, p) }, p.slice(0, 7)) : h('span.hash', {}, p.slice(0, 7)))))]),
+      h('h4', {}, h('span.fill', {}, v?.files ? tr`파일 ${v.files.length}` : tr('파일')), v?.files?.length > 0 && h('button.seg', { onclick: () => openCommitDiff(d, c) }, tr('모두 보기'))),
+      v?.error ? h('div.failed', { role: 'alert' }, icon('warn'), h('div.fill.text', {}, tr`커밋 파일을 불러오지 못했습니다\n${v.error}`), h('button.btn', { onclick: () => { d.details.delete(c.id); commitDetail(d, c.id); } }, tr('다시 시도')))
+        : !v?.files ? h('p.dim', {}, tr('불러오는 중…')) : !v.files.length ? h('p.dim', {}, tr('이 커밋에는 파일 변경 사항이 없습니다'))
           : h('div.commit-files', {}, v.files.slice(0, 500).map(f => { const cut = f.path.lastIndexOf('/'); return h('button.f', { title: f.path, onclick: () => openCommitDiff(d, c, f.path) }, fileIcon(f.path),
             h(`span.name.${f.kind}`, {}, f.path.slice(cut + 1)), h('span.dir', {}, f.path.slice(0, Math.max(0, cut))), f.added > 0 && h('span.num.plus', {}, `+${f.added}`), f.removed > 0 && h('span.num.minus', {}, `-${f.removed}`), h(`b.${f.kind}`, {}, f.kind)); }),
-            v.files.length > 500 && h('div.empty', {}, `${v.files.length - 500}개 더 있습니다`))];
+            v.files.length > 500 && h('div.empty', {}, tr`${v.files.length - 500}개 더 있습니다`))];
   });
 }
 /** 보이는 줄만 그린다. */
@@ -211,15 +211,15 @@ function drawCommits(d) {
   const from = Math.max(0, Math.floor(box.scrollTop / ROW) - 8), to = Math.min(n, Math.ceil((box.scrollTop + box.clientHeight) / ROW) + 8);
   rows.style.height = `${(n + (n ? 1 : 0)) * ROW}px`;
   part(rows, [d.drawn, from, to, d.sel, d.error, d.loading && !n, d.more, st.space, st.spaces.map(x => [x.branch, x.title, urgent(tabsOf(x.id))?.status])], () => {
-    if (d.error) return [h('div.empty', {}, /not a git repository/.test(d.error) ? 'Git 저장소가 아닙니다' : `Git 기록을 불러오지 못했습니다\n${d.error}`)];
-    if (!n) return [h('div.empty', {}, d.loading || !d.at ? '불러오는 중…' : '아직 커밋이 없습니다')];
+    if (d.error) return [h('div.empty', {}, /not a git repository/.test(d.error) ? tr('Git 저장소가 아닙니다') : tr`Git 기록을 불러오지 못했습니다\n${d.error}`)];
+    if (!n) return [h('div.empty', {}, d.loading || !d.at ? tr('불러오는 중…') : tr('아직 커밋이 없습니다'))];
     const out = d.commits.slice(from, to).map((c, k) => {
       const i = from + k, names = d.names.get(c.id) || [];
       return h(`div.commit${c.id === d.sel ? '.on' : ''}`, { role: 'option', 'aria-selected': String(c.id === d.sel), style: `top:${i * ROW}px`, onclick: () => selectCommit(d, c.id === d.sel ? null : c.id), ondblclick: () => openCommitDiff(d, c), oncontextmenu: e => commitMenu(e, d, c) },
         h('span.refs', {}, names.slice(0, 2).map(r => refBadge(d, r)), names.length > 2 && h('small.dim', { title: names.slice(2).map(refName).join('\n') }, `+${names.length - 2}`)),
-        h('span.lane-box', {}, graphLines(d.rows[i], c, c.id === d.head)), h('span.subject', { title: c.subject }, c.subject || h('i.dim', {}, '(메시지 없음)')), h('span.who', { title: c.email }, c.author), h('small', { title: day(c.at, true) }, day(c.at)));
+        h('span.lane-box', {}, graphLines(d.rows[i], c, c.id === d.head)), h('span.subject', { title: c.subject }, c.subject || h('i.dim', {}, tr('(메시지 없음)'))), h('span.who', { title: c.email }, c.author), h('small', { title: day(c.at, true) }, day(c.at)));
     });
-    if (to === n) out.push(h('div.commit.end', { style: `top:${n * ROW}px` }, d.more ? '더 불러오는 중…' : ''));
+    if (to === n) out.push(h('div.commit.end', { style: `top:${n * ROW}px` }, d.more ? tr('더 불러오는 중…') : ''));
     return out;
   });
   if (d.more && to > n - 30) moreCommits(d);

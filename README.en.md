@@ -1,0 +1,190 @@
+# minnow
+
+[한국어](README.md) | English
+
+A lightweight desktop app that runs several Claude Code agents in a background daemon and lets you switch between them in one window. The layout follows Orca.
+
+## Install
+
+**Windows** (64-bit, 10 or later): run `minnow-<version>-setup.exe`. It installs to `%LOCALAPPDATA%\Programs\minnow` without administrator rights and adds a Start menu entry. To update, install the new version over the old one. Running Claude sessions don't end. Afterwards, open the window again and choose "Restart" to move the daemon to the new version. Remove it from the app list in Windows Settings. Your settings and history (`~/.minnow`) are kept. To use it without installing, unpack the zip.
+
+**Mac**: open the dmg made by `scripts/bundle-mac.sh` and move `minnow.app` to the Applications folder.
+
+The app isn't signed, so a warning appears the first time you open it. On Windows choose "More info → Run anyway". On a Mac choose "Open Anyway" under "Privacy & Security" in System Settings. Git and Claude Code must be installed, and the GitHub features need `gh`.
+
+## Language
+
+The app is available in Korean and English. It follows the language of your computer and uses English if that isn't Korean. You can pick a language in the Windows installer, in "General" in Settings, or with `minnow lang ko|en|system`.
+
+## Build and run
+
+```
+cargo build --release --workspace   # target/release/minnow, minnow-app
+minnow                              # opens the window, the daemon starts when needed
+```
+
+You don't need Node or Zig. The build downloads the official prebuilt libghostty-vt. Windows needs WebView2 (included in Windows 11).
+If you move the programs, keep `minnow` and `minnow-app` in the same folder. On Windows, move `conpty.dll` and `OpenConsole.exe` with them.
+Without those two files, everything works except images inside the terminal.
+
+To make the distribution files, run `python scripts/package-windows.py` on Windows (needs NSIS) or `scripts/bundle-mac.sh` on a Mac. They are written to `dist`.
+
+On a Mac, build `target/release/minnow.app` with `scripts/bundle-mac.sh` and open that. macOS notifications only appear for an app that is bundled and signed this way (no developer certificate is needed).
+
+Before rebuilding the programs, stop the daemon with `minnow shutdown` (Windows can't overwrite a running program).
+
+## The window
+
+The left side lists worktrees by project. The middle has tabs (Claude, terminals, open files) and the worktree's auxiliary terminal. The right side shows files and changes.
+Drag the borders to resize. Right-click a worktree or tab for more actions. Agents keep running when you close the window.
+
+Shortcuts use `Ctrl+Shift` on Windows and `Cmd` on a Mac. The `?` at the bottom left shows the full list.
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| N | New workspace | B / L | Left sidebar / right panel |
+| T / E | Claude tab / terminal tab | D | Diff. Click a line to add a note and send it |
+| W | Close tab | O / I | Dashboard / activity |
+| J / U | Open or collapse / move to the auxiliary terminal | ↑ ↓ / 1-9 | Switch worktree |
+| H | Agent session history | K | Search workspaces |
+| P | Quick open file | F | Search file contents |
+| G | Tasks (GitHub issues and PRs) | R / M | Check PR / note |
+| Y | Git graph | S | Find in terminal (or in the file you are viewing. On a Mac, saving the file comes first) |
+
+Outside the terminal, `Ctrl+P` also opens quick open. `Ctrl+,` (`⌘,` on a Mac) opens Settings, `Ctrl+Tab` switches tabs, and `Shift+Enter` adds a new line. Drop a file on the window to insert its path.
+
+In the new workspace dialog, type a name, an issue or PR number, a search term, a GitHub address, or a branch into the name field to see matches. Picking one creates the workspace right away (`Shift`+click only selects it).
+`gh` is called only when you type in this field, choose the GitHub tab, or use the Tasks page. For a PR from another repository (a fork), copying files, installing, and the setup script are skipped.
+
+The Tasks page (`G`) collects issues and PRs from several projects. Pick projects at the top, and filter by status, preset, or label. "Start" creates a worktree and Claude right away, and items you already started show "Open" instead. You can also select several and create them together.
+`gh` is called only when you open the page, change a filter, open an item, or refresh. Within 5 minutes the loaded list is reused.
+
+A desktop notification appears when Claude waits for approval or an answer, finishes, or fails (Windows notifications, macOS Notification Center). Click it to open the tab. You aren't notified about the worktree you are viewing or about workers started by another agent. Choose the kinds and the sound in Settings, where you can also send a test. Notifications arrive when the window is minimized, but not when it is closed.
+
+The bell shows Activity in the left sidebar: agents that need attention or have finished, and messages you received. You can answer questions right there.
+
+Add projects with the button above the left list. Pick a folder on your computer or clone a Git address. You can open a folder that isn't a repository, but Git features such as worktrees don't work there.
+
+Click memory or ports in the status bar to see them by worktree. Memory is measured every 10 seconds only while the window is visible, and ports only while the list is open.
+
+The options button above the left list controls grouping, sorting, card layout, and filters. Drag projects to reorder them, and hide them from their menu.
+"History" in the right panel finds and resumes the conversations Claude Code keeps in `~/.claude/projects`.
+
+The Git graph (`Y`, the graph button on a worktree card, or "Graph" in the "Changes" panel) shows how branches split and merge. Use the filter to show the current branch, all branches, or selected branches. Click a commit to see its files, and a file to see its diff. Branches open in a worktree show the agent's status, and clicking one takes you there. The graph is view-only and never changes the repository.
+
+Right-click the file list for new file, new folder, rename, duplicate, delete (to the trash), copy path, open in terminal, and find in folder.
+Click `src/a.ts:42` or a web address in the terminal to open it. Files open in a tab at the top. In programs that use the mouse themselves, such as Claude Code, use `Ctrl`+click (`⌘`+click on a Mac) for web addresses.
+
+Clicking a file opens it in the editor. Save with `Ctrl+S` (`⌘S` on a Mac). Shortcuts such as find work as in VS Code. `Ctrl+F` also works in previews and diffs. Markdown, SVG, and Mermaid (`.mmd`) files open as a preview, and "Source" lets you edit them. Images are shown as they are. Files over 10MB and files that aren't text show an explanation, and files that aren't UTF-8 are read-only.
+
+CSV, TSV, Excel (`xlsx`, `xlsm`, `xlsb`, `xls`), and `ods` files open as tables. They are view-only and show values only (no cell colors, merged cells, number formats, or charts). Up to 20,000 rows and 256 columns are read.
+
+Right-click a tab at the top and choose "Pin everywhere" to keep a file or terminal at the far left of the tab bar in every worktree, marked with a globe. The same menu pins a tab in this worktree only (marked with a pin), sets a color, copies the tab ID, and closes all other tabs. Right-click a worktree on the left to pin it to the top, mark it as read, mute it, or copy its name, branch, or path.
+Turn on "Format on save" under "Editor" in Settings (off by default) to format `.rs` files with `rustfmt` and other files with the Prettier installed in the project's `node_modules` (needs `node`). If the tool is missing, the file is saved as is. If it fails, you are told and the file is saved as is.
+When an open file changes on disk, the new content is loaded. If you have unsaved changes, they are kept and you are told.
+
+Choose System, Dark, or Light under "Appearance" in Settings. Programs in the terminal are told too, so Claude Code follows along if its theme is `auto`.
+
+Open "Clean up worktrees" from the dashboard or the workspace options. It lists merged or long-unused worktrees with their size so you can pick which to delete. If something would be lost, you are asked separately. It never calls `gh`.
+
+## Commands
+
+| Command | Action |
+|---|---|
+| `minnow new ["instructions"]` | Start an agent in the current folder |
+| `minnow new -w ["instructions"]` | Start in a new worktree. The name and branch come from the instructions |
+| `minnow new --branch b` / `--issue 12` | New worktree with your own branch / from a GitHub issue |
+| `minnow ls` / `worker-read <id>` | List / status and screen |
+| `minnow send <id> "..."` | Message, delivered when the agent is idle |
+| `minnow worker-start [-w] "task"` | Hand out a task and receive a completion report |
+| `minnow ask` / `reply <number>` / `worker-done` | A worker's question / answer / report |
+| `minnow inbox` | Questions, reports, and notices sent to you |
+| `minnow recover` | Resume every Claude that was open when the daemon stopped |
+| `minnow resume` / `worker-stop` / `rm` / `sleep` | Resume / stop / remove from the list / put to sleep |
+| `minnow worktree ls` / `memo` / `rename` / `rm` | List worktrees / note / display name / delete |
+| `minnow project [--worktrees folder] [--setup script] [--setup-when run\|ask\|skip] [--setup-wait on\|off] [--copy .env] [--install on\|off]` | Settings per repository |
+| `minnow pr [worktree] [--send-ci <id>]` | Check the PR / send failed CI to an agent |
+| `minnow run -- <build command>` | Run with a limit on how many run at once |
+| `minnow ports` | Ports opened by servers started in tabs |
+| `minnow lang [system\|ko\|en]` | Display language |
+| `minnow config [key value]` / `mem` / `shutdown [--force]` | Settings / memory / stop the daemon |
+
+Tell an agent to "split this up among workers" and it reads `minnow guide` and uses these commands on its own.
+
+## Worktrees
+
+- The location is asked once per repository, the first time you create a worktree. The default is `<repository>-worktrees` next to the repository. A location inside the repository is refused.
+- When a worktree is created, minnow copies files (`--copy`), runs the install command that matches the lock file, then runs the setup script. If the install fails, you are told and it continues.
+- Write the setup script in the project settings. It can have several lines and stops at the first line that fails. It runs in a "setup" tab. The tab closes on success. On failure the output stays so you can fix the script and run it again.
+  - It uses cmd syntax on Windows and sh on a Mac. If the first line is `#!/usr/bin/env bash`, it runs with bash (Git Bash on Windows).
+  - Variables: `MINNOW_ROOT` (the original repository), `MINNOW_WORKTREE`, `MINNOW_WORKSPACE_NAME`
+  - Choose when it runs: always (default), ask every time, or skip. You can change it in the new workspace dialog, or with `--setup` and `--skip-setup`. Skipping also skips the automatic install.
+  - By default Claude starts after the script finishes. Turn that off to start them together.
+- Deleting a worktree deletes the whole folder and keeps the branch. If there are uncommitted changes, untracked files, unmerged commits, files edited after they were copied, or working agents, it stops and asks. Links are removed without touching what they point to.
+- Other files in `.gitignore` are deleted without a warning.
+
+## Settings
+
+Change them on the Settings page or with `minnow config`. These are the names used by the command.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max-builds` | 2 | How many `minnow run` commands and automatic installs run at once. 0 means no limit |
+| `image-mb` | 10 | Images kept per agent. 0 turns them off |
+| `scrollback-mb` | 2 | Past output kept per terminal (1 to 100), from the next tab you open |
+| `keep-awake` | off | Keeps the computer awake while Claude works. The screen can still turn off |
+| `restore-sessions` | off | Resumes the Claude sessions that were open when the daemon starts. When off, the left list asks |
+| `mcp` | all | `none` or a path to an MCP config file. Set per agent with `new --mcp` |
+| `plugins` | all | `none` or names separated by commas. Set per agent with `new --plugins` |
+| `shell` | OS default | Shell for terminal tabs. Windows PowerShell uses about 80MB each, `cmd` about 8MB |
+| `max-running` | 0 | How many agents run at once. 0 means no limit |
+| `sleep-minutes` | 0 | Ends the process after this long idle and resumes when a message arrives. 0 means never |
+| `check-merged` `check-ci` `check-review` `check-conflict` | off | Automatic PR checks (every 5 minutes). When all are off, `gh` is never called on its own |
+
+The build limit works by telling agents to use `minnow run`, so builds an agent runs directly aren't counted.
+
+## Structure
+
+- `daemon.rs` PTYs, tabs, mailbox, queue
+- `status.rs` status detection, `term.rs` terminal parsing (the only place that uses libghostty-vt)
+- `proto.rs` message format, `panel.rs` file tree, changes, opening and saving files
+- `app/src/main.rs` connects the window to the daemon. `app/ui/term.js` draws the terminal and handles input, `editor.js` is the file editor (`app/ui/vendor/monaco`), `sheet.js` and `src/sheet.rs` the table viewer, `side.js` the left list, `newwork.js` the new workspace dialog, `viewer.js` previews and explanations (`app/ui/vendor/markdown`), `history.js` session history, `files.js` the file menu, quick open, content search, and icons (`app/ui/vendor/material-icons`), `tasks.js` the Tasks page, and `app.js` everything else
+- `git.rs` worktrees and diffs, `workspace.rs` naming, preparation, and deletion checks, `github.rs` PRs and issues
+- `files.rs` file list, content search (`git grep`), create, rename, delete
+- `usage.rs` memory and ports per tab, `project.rs` inspecting folders and cloning
+- `app/ui/settings.js` Settings page, `activity.js` Activity panel, `project.js` adding projects, `usage.js` memory and port lists
+- `sessions.rs` reading and searching Claude conversations, tab titles
+- `lang.rs` and `app/ui/lang.js` display language, `locales/` translations
+- `platform.rs` OS-specific code, `vendor/conpty` Microsoft's newer ConPTY (MIT)
+- `spikes/` programs from the first verification step, `spikes/gui/cdp.py` a tool to drive and capture the GUI, `spikes/tui` the old TUI (not built)
+
+State and settings are in `~/.minnow` (change it with `MINNOW_HOME`). Claude's global settings are never changed.
+
+### Translations
+
+The code contains Korean, and `locales/en.json` maps each Korean text to English. Long texts are written as `@name` and kept in `locales/ko.json` and `locales/en.json`. The Windows installer uses `locales/setup.json`.
+After changing any text, run `python scripts/check-locales.py`. It finds missing, unused, and mismatched translations.
+Documents are kept in both languages too: `README.md` and `README.en.md`, `CHANGELOG.md` and `CHANGELOG.en.md`.
+
+## App icon
+
+The app icon is an AI-generated image. It was made with Google's image model Nano Banana 3 (2026-12-30) and is used without changes to its shape or colors.
+The original is `assets/icon/icon.svg`. `python assets/icon/build.py` rebuilds the `.ico`, `.icns`, and PNG files in `app/icons`. See `assets/icon/README.en.md` for details.
+
+## First verification results (2026-12-29, Windows 11, Claude Code 2.1.358)
+
+- Hooks report the session ID and the working, idle, and needs-approval states.
+- **No hook fires when you interrupt with Esc or deny a request.** minnow fills the gap with the terminal title (`✳` idle, `◐`/`◑` working) and "esc to cancel" at the bottom of the screen. If Claude Code changes these, `status.rs` must be updated.
+- Multi-line Korean text and emoji arrive intact. Text that is only pasted gets wrapped in `<pasted_content>` by Claude Code, so minnow types one leading line and then pastes the body.
+- Without `ORCA_*` variables, the global Orca hook runs but does nothing.
+- ConPTY stalls unless `ESC[6n` is answered. The daemon answers it.
+- The trust question is asked per Git repository. In a worktree it asks about the original repository.
+  minnow doesn't accept it for you and shows "Needs attention".
+- `background_tasks` and `session_crons` in the `Stop` hook decide whether an agent may sleep.
+- libghostty-vt builds with Windows MSVC without Zig. For the Mac, only type checking was done.
+- The ConPTY built into Windows drops Kitty image data. It passes through when the newer ConPTY is placed alongside.
+- If another global hook answers `PermissionRequest`, that hook may allow requests before minnow's prompt does.
+- Memory (Windows, RSS): about 310MB per agent, about 15MB for the daemon.
+- The window (Windows, 7 processes including WebView2): about 390MB total RSS, about 83MB private memory. Orca measured at the same time: 1,487MB and 569MB.
+- The editor (Monaco) loads when you first open a file. Private memory grows by about 45MB and isn't returned until the window is closed.
+- The GUI and notifications haven't been built on a Mac yet (type checking passes).

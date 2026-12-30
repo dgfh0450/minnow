@@ -83,7 +83,7 @@ pub fn valid_id(id: &str) -> bool {
 fn root() -> Result<PathBuf> {
     let base = match env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d),
-        None => env::home_dir().context("홈 폴더를 알 수 없음")?.join(".claude"),
+        None => env::home_dir().context(t!("홈 폴더를 알 수 없음"))?.join(".claude"),
     };
     Ok(base.join("projects"))
 }
@@ -117,7 +117,7 @@ fn injected(text: &str) -> bool {
 pub fn title_from(prompt: &str) -> Option<String> {
     let body = written(prompt);
     // 이슈로 만든 탭은 이슈 제목이 이미 이름이다.
-    if injected(prompt) || prompt.trim_start().starts_with('/') || body.starts_with(ISSUE_TASK) {
+    if injected(prompt) || prompt.trim_start().starts_with('/') || [Some(ISSUE_TASK), crate::lang::english(ISSUE_TASK)].into_iter().flatten().any(|t| body.starts_with(t)) {
         return None;
     }
     let line = body.lines().map(|l| l.trim().trim_start_matches(['#', '-', '*', '>', ' '])).find(|l| !l.is_empty())?;
@@ -155,7 +155,7 @@ fn each_line(path: &Path, mut f: impl FnMut(Line) -> bool) -> Result<()> {
 
 fn parse(path: &Path) -> Result<Session> {
     let mut s = Session { path: path.into(), ..Default::default() };
-    s.id = path.file_stem().context("이름 없음")?.to_string_lossy().into_owned();
+    s.id = path.file_stem().context(t!("이름 없음"))?.to_string_lossy().into_owned();
     let (mut custom, mut generated, mut first) = (None, None, None);
     each_line(path, |l| {
         match &*l.kind {
@@ -326,9 +326,9 @@ fn delete_in(root: &Path, path: &Path) -> Result<()> {
     let inside = path.canonicalize()?.parent().and_then(Path::parent) == Some(root.canonicalize()?.as_path());
     let named = path.extension().is_some_and(|e| e == "jsonl") && path.file_stem().is_some_and(|s| valid_id(&s.to_string_lossy()));
     if !inside || !named {
-        bail!("Claude 대화 기록이 아님");
+        bail!("{}", t!("Claude 대화 기록이 아님"));
     }
-    fs::remove_file(path).context("세션을 삭제하지 못함")
+    fs::remove_file(path).context(t!("세션을 삭제하지 못함"))
 }
 
 #[cfg(test)]

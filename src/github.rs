@@ -31,7 +31,7 @@ fn gh(cwd: &Path, args: &[&str]) -> Result<Value> {
     let mut cmd = Command::new(program);
     workspace::clean_env(&mut cmd);
     platform::quiet(&mut cmd).args(args).current_dir(cwd).env("GH_PROMPT_DISABLED", "1");
-    let out = workspace::output_within(cmd, Duration::from_secs(30)).context("gh 호출 실패")?;
+    let out = workspace::output_within(cmd, Duration::from_secs(30)).context(t!("gh 호출 실패"))?;
     Ok(serde_json::from_slice(&out)?)
 }
 
@@ -255,17 +255,17 @@ pub fn news(old: Option<&Pr>, new: &Pr, merged: bool, ci: bool, review: bool, co
     let old_pr = old.unwrap_or(&blank);
     let mut out = Vec::new();
     if merged && new.state == "MERGED" && old_pr.state != "MERGED" {
-        out.push("병합됨".to_string());
+        out.push(t!("병합됨").to_string());
     }
     if ci && !new.failed.is_empty() && new.failed != old_pr.failed {
         let names: Vec<&str> = new.failed.iter().map(|f| f.0.as_str()).collect();
-        out.push(format!("CI 실패: {}", names.join(", ")));
+        out.push(tr!("CI 실패: {0}", names.join(", ")));
     }
     if review && new.comments > old_pr.comments && old.is_some() {
-        out.push(format!("새 댓글·리뷰 {}개", new.comments - old_pr.comments));
+        out.push(tr!("새 댓글·리뷰 {0}개", new.comments - old_pr.comments));
     }
     if conflict && new.conflict && !old_pr.conflict {
-        out.push("충돌 발생".to_string());
+        out.push(t!("충돌 발생").to_string());
     }
     out
 }

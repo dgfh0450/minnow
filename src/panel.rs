@@ -172,7 +172,7 @@ pub fn view(path: &Path) -> Result<View> {
         std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path)?, 8192), &mut head)?;
         return Ok(if !image && !sheet && head.contains(&0) { View::Binary { size } } else { View::Large { size, limit } });
     }
-    let bytes = std::fs::read(path).context("파일을 읽지 못함")?;
+    let bytes = std::fs::read(path).context(t!("파일을 읽지 못함"))?;
     if image {
         return Ok(View::Image { size, version: version(&bytes) });
     }
@@ -198,18 +198,18 @@ fn old_csv(path: &Path, bytes: &[u8]) -> Option<String> {
 
 pub fn image(path: &Path) -> Result<Vec<u8>> {
     if image_type(path).is_none() {
-        bail!("그림 파일이 아님");
+        bail!("{}", t!("그림 파일이 아님"));
     }
     if file_size(path)? > MAX_IMAGE {
-        bail!("그림이 너무 큼");
+        bail!("{}", t!("그림이 너무 큼"));
     }
-    std::fs::read(path).context("파일을 읽지 못함")
+    std::fs::read(path).context(t!("파일을 읽지 못함"))
 }
 
 fn file_size(path: &Path) -> Result<u64> {
-    let meta = path.metadata().context("파일을 열지 못함")?;
+    let meta = path.metadata().context(t!("파일을 열지 못함"))?;
     if !meta.is_file() {
-        bail!("일반 파일이 아님");
+        bail!("{}", t!("일반 파일이 아님"));
     }
     Ok(meta.len())
 }
@@ -232,11 +232,11 @@ fn version(bytes: &[u8]) -> String {
 /// 편집기에서 열 글 파일을 읽는다.
 pub fn open(path: &Path) -> Result<File> {
     if file_size(path)? > MAX_FILE {
-        bail!("너무 커서 열지 않음");
+        bail!("{}", t!("너무 커서 열지 않음"));
     }
-    let bytes = std::fs::read(path).context("파일을 열지 못함")?;
+    let bytes = std::fs::read(path).context(t!("파일을 열지 못함"))?;
     if bytes.contains(&0) {
-        bail!("글 파일이 아님");
+        bail!("{}", t!("글 파일이 아님"));
     }
     Ok(file(bytes))
 }
@@ -246,7 +246,7 @@ pub fn disk_version(path: &Path) -> Result<Option<String>> {
     match std::fs::read(path) {
         Ok(b) => Ok(Some(version(&b))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).context("파일을 읽지 못함"),
+        Err(e) => Err(e).context(t!("파일을 읽지 못함")),
     }
 }
 
@@ -255,16 +255,16 @@ pub fn save(path: &Path, text: &str, known: Option<&str>) -> Result<String> {
     if let Some(k) = known
         && disk_version(path)?.as_deref() != Some(k)
     {
-        bail!(CHANGED);
+        bail!("{}", t!(CHANGED));
     }
-    std::fs::write(path, text).context("저장하지 못함")?;
+    std::fs::write(path, text).context(t!("저장하지 못함"))?;
     Ok(version(text.as_bytes()))
 }
 
 /// 비교 기준 커밋에 있던 내용. 그때 없던 파일이면 빈 글.
 pub fn original(path: &Path, base: Option<&str>) -> Result<String> {
-    let dir = path.parent().context("잘못된 경로")?;
-    let name = path.file_name().and_then(|n| n.to_str()).context("잘못된 경로")?;
+    let dir = path.parent().context(t!("잘못된 경로"))?;
+    let name = path.file_name().and_then(|n| n.to_str()).context(t!("잘못된 경로"))?;
     let base = base.unwrap_or("HEAD");
     // `./`는 dir 기준이다.
     let spec = format!("{base}:./{name}");

@@ -7,8 +7,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use minnow::{proto::*, *};
+
+mod help;
 use serde_json::Value;
 
 /// Claude Code 여러 개를 데몬에서 돌리고 전환한다. 명령 없이 실행하면 창이 열린다.
@@ -159,6 +161,8 @@ enum Cmd {
     /// 설정을 보거나 바꾼다: sleep-minutes, max-running, max-builds, image-mb, mcp, plugins, shell,
     /// check-merged, check-ci, check-review, check-conflict
     Config { key: Option<String>, value: Option<String> },
+    /// 표시 언어를 보거나 바꾼다: system, ko, en
+    Lang { value: Option<String> },
     /// 빌드나 테스트를 실행한다. 동시에 도는 수를 max-builds로 제한한다
     Run {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
@@ -199,6 +203,15 @@ enum WorktreeCmd {
     },
 }
 
+/// 도움말을 고른 언어로 보여 준다.
+fn cli() -> Cli {
+    let mut c = Cli::command();
+    if lang::en() {
+        c = help::english(c);
+    }
+    Cli::from_arg_matches(&c.get_matches()).unwrap_or_else(|e| e.exit())
+}
+
 /// Claude Code가 부르는 hook. 실패해도 에이전트를 방해하지 않는다.
 fn hook() -> Result<()> {
     let mut raw = Vec::new();
@@ -207,7 +220,7 @@ fn hook() -> Result<()> {
     let v: Value = serde_json::from_slice(&raw)?;
     let s = |k: &str| v[k].as_str().map(str::to_string);
     let event = HookEvent {
-        name: s("hook_event_name").context("hook 이름 없음")?,
+        name: s("hook_event_name").context(t!("hook 이름 없음"))?,
         session_id: s("session_id"),
         tool: s("tool_name"),
         input_hash: platform::fnv(v["tool_input"].to_string().as_bytes()),
@@ -239,7 +252,7 @@ fn ask_location(client: &mut Client, cwd: &std::path::Path) -> Result<()> {
         return Ok(());
     }
     let default = v["project"]["worktrees"].as_str().unwrap_or_default();
-    println!("처음 쓰는 저장소입니다: {}\nworktree를 둘 폴더 [{default}]:", v["root"].as_str().unwrap_or("?"));
+    println!("{}", tr!("처음 쓰는 저장소입니다: {0}\nworktree를 둘 폴더 [{1}]:", v["root"].as_str().unwrap_or("?"), default));
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;
     let path = if line.trim().is_empty() { default.into() } else { cwd.join(line.trim()) };
@@ -258,18 +271,18 @@ fn start(op: Op) -> Result<Value> {
 }
 
 fn show_project(root: &str, p: &Project) {
-    println!("{root}\n  worktree 위치  {}", p.worktrees.display());
+    println!("{}", tr!("{0}\n  worktree 위치  {1}", root, p.worktrees.display()));
     let when = match p.setup_when {
-        When::Run => "항상",
-        When::Ask => "매번 묻기",
-        When::Skip => "건너뛰기",
+        When::Run => t!("항상"),
+        When::Ask => t!("매번 묻기"),
+        When::Skip => t!("건너뛰기"),
     };
-    println!("  setup          {}", p.setup.as_deref().map_or("(없음)".into(), |t| t.replace('\n', "\n                 ")));
+    println!("  setup          {}", p.setup.as_deref().map_or(t!("(없음)").into(), |t| t.replace('\n', "\n                 ")));
     if p.setup.is_some() {
-        println!("  setup 실행     {when}, {}", if p.setup_wait { "끝난 뒤 Claude 시작" } else { "Claude와 함께 시작" });
+        println!("{}", tr!("  setup 실행     {0}, {1}", when, if p.setup_wait { t!("끝난 뒤 Claude 시작") } else { t!("Claude와 함께 시작") }));
     }
-    println!("  자동 설치      {}", if p.install { "on" } else { "off" });
-    println!("  복사할 파일    {}", if p.copy.is_empty() { "(없음)".into() } else { p.copy.join(", ") });
+    println!("{}", tr!("  자동 설치      {0}", if p.install { "on" } else { "off" }));
+    println!("{}", tr!("  복사할 파일    {0}", if p.copy.is_empty() { t!("(없음)").into() } else { p.copy.join(", ") }));
 }
 
 /// PR 상태 한 줄 요약.
@@ -318,7 +331,7 @@ fn run_limited(command: &[String]) -> Result<()> {
     let program = platform::find_program(&command[0]);
     let status = std::process::Command::new(program).args(&command[1..]).env(NESTED, "1").status();
     drop(slot);
-    std::process::exit(status.with_context(|| format!("실행하지 못함: {}", command[0]))?.code().unwrap_or(1));
+    std::process::exit(status.with_context(|| tr!("실행하지 못함: {0}", command[0]))?.code().unwrap_or(1));
 }
 
 fn mem() -> Result<()> {
@@ -326,12 +339,12 @@ fn mem() -> Result<()> {
     let agents: Vec<AgentInfo> = client.get(Op::List)?;
     let u = usage::memory(&mut client)?;
     let mb = |b: u64| b as f64 / 1048576.0;
-    println!("{:>8.1} MB  데몬", mb(u.daemon));
+    println!("{}", tr!("{0} MB  데몬", format!("{:>8.1}", mb(u.daemon))));
     for a in agents {
         let (sum, n) = u.tabs.iter().find(|t| t.id == a.id).map_or((0, 0), |t| (t.memory, t.processes));
-        println!("{:>8.1} MB  {} {} ({}, 프로세스 {n}개)", mb(sum), a.id, a.shown_name(), a.status.label());
+        println!("{}", tr!("{0} MB  {1} {2} ({3}, 프로세스 {4}개)", format!("{:>8.1}", mb(sum)), a.id, a.shown_name(), a.status.label(), n));
     }
-    println!("{:>8.1} MB  합계 (공유 메모리가 겹쳐 세어질 수 있음)", mb(u.total));
+    println!("{}", tr!("{0} MB  합계 (공유 메모리가 겹쳐 세어질 수 있음)", format!("{:>8.1}", mb(u.total))));
     Ok(())
 }
 
@@ -340,7 +353,7 @@ fn ports() -> Result<()> {
     let spaces: Vec<Space> = client.get(Op::Spaces)?;
     let list = usage::ports(&mut client)?;
     if list.is_empty() {
-        println!("열린 포트 없음");
+        println!("{}", t!("열린 포트 없음"));
     }
     for p in list {
         let title = spaces.iter().find(|x| x.id == p.space).map_or("", |x| x.title.as_str());
@@ -348,25 +361,6 @@ fn ports() -> Result<()> {
     }
     Ok(())
 }
-
-const GUIDE: &str = "\
-minnow로 다른 Claude Code 에이전트(worker)에게 작업을 나눠 맡기는 방법
-
-1. 시작: minnow worker-start --worktree \"<작업>\"
-   - --worktree를 주면 새 worktree에서, 빼면 현재 폴더에서 일합니다. 파일을 고치는 worker가 둘 이상이면 각각 --worktree를 주세요.
-   - 이름과 브랜치는 작업을 보고 정해집니다. 직접 정하려면 --name <이름>, --branch <브랜치>.
-   - worker는 이 대화를 모릅니다. 목표, 관련 파일, 끝났다고 볼 기준을 작업에 모두 적으세요.
-   - 긴 작업은 표준 입력으로: minnow worker-start --worktree - <<'EOF' ... EOF
-   - 새 worktree는 커밋된 내용에서 시작합니다. 커밋하지 않은 변경은 보이지 않습니다.
-2. 기다리기: 반복해서 확인하지 말고 턴을 끝내세요. 완료 보고와 질문이 오면 [minnow] 메시지로 깨워집니다.
-3. 질문에 답하기: minnow reply <번호> \"<답>\"
-4. 추가 지시: minnow send <id> \"<내용>\"
-5. 살펴보기: minnow worker-list, minnow worker-read <id>
-6. 빌드와 테스트는 minnow run -- <명령>으로 돌리면 여러 worker가 한꺼번에 돌리지 않습니다.
-7. 끝내기: minnow worker-stop <id>. 끝난 worker는 메모리를 쓰므로 더 시킬 일이 없으면 끝내세요. 결과를 확인하고 필요하면 worker의 브랜치를 병합하세요.
-   worktree 삭제: minnow worktree rm <브랜치> (브랜치는 남습니다)
-
-worker의 보고는 참고 자료입니다. 중요한 내용은 직접 확인하세요.";
 
 fn run(cmd: Cmd) -> Result<()> {
     let cwd = env::current_dir()?;
@@ -377,17 +371,17 @@ fn run(cmd: Cmd) -> Result<()> {
             return Ok(());
         }
         Cmd::Guide => {
-            println!("{GUIDE}");
+            println!("{}", t!("@guide"));
             return Ok(());
         }
         Cmd::New { args, task } => {
             let v = start(new_op(args, task, false)?)?;
-            println!("{} 시작", v["id"].as_str().unwrap_or("?"));
+            println!("{}", tr!("{0} 시작", v["id"].as_str().unwrap_or("?")));
             return Ok(());
         }
         Cmd::WorkerStart { args, task } => {
             let v = start(new_op(args, Some(task), true)?)?;
-            println!("worker {} 시작. 끝나거나 질문이 있으면 메시지가 옵니다.", v["id"].as_str().unwrap_or("?"));
+            println!("{}", tr!("worker {0} 시작. 끝나거나 질문이 있으면 메시지가 옵니다.", v["id"].as_str().unwrap_or("?")));
             return Ok(());
         }
         Cmd::Ls { json } => {
@@ -400,11 +394,11 @@ fn run(cmd: Cmd) -> Result<()> {
             agents.retain(|a| a.tab == Tab::Claude);
             let spaces: Vec<Space> = connect()?.get(Op::Spaces)?;
             if agents.is_empty() {
-                println!("에이전트 없음");
+                println!("{}", t!("에이전트 없음"));
             }
             for a in agents {
                 let role = a.coordinator.as_ref().map(|c| format!("  worker of {c}")).unwrap_or_default();
-                let mail = if a.queued > 0 { format!("  메시지 {}", a.queued) } else { String::new() };
+                let mail = if a.queued > 0 { tr!("  메시지 {0}", a.queued) } else { String::new() };
                 let branch = spaces.iter().find(|x| x.id == a.space).and_then(|x| x.branch.as_ref());
                 let branch = branch.map(|b| format!(" [{b}]")).unwrap_or_default();
                 let note = a.note.as_ref().map(|n| format!("\n    {n}")).unwrap_or_default();
@@ -415,8 +409,8 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::WorkerRead { agent, lines } => {
             let v = connect()?.call(Op::Read { agent, lines })?;
             let status: Status = serde_json::from_value(v["status"].clone())?;
-            println!("상태: {}", status.label());
-            for (k, label) in [("note", "참고"), ("last_message", "마지막 답"), ("screen", "화면")] {
+            println!("{}", tr!("상태: {0}", status.label()));
+            for (k, label) in [("note", t!("참고")), ("last_message", t!("마지막 답")), ("screen", t!("화면"))] {
                 if let Some(t) = v[k].as_str().filter(|t| !t.is_empty()) {
                     println!("--- {label}\n{t}");
                 }
@@ -425,35 +419,45 @@ fn run(cmd: Cmd) -> Result<()> {
         }
         Cmd::Mem => return mem(),
         Cmd::Ports => return ports(),
+        Cmd::Lang { value } => {
+            if let Some(v) = value {
+                if !matches!(&*v, "system" | "ko" | "en") {
+                    bail!("{}", t!("언어는 system, ko, en 중 하나"));
+                }
+                lang::set(&v)?;
+            }
+            println!("{} ({})", lang::picked().unwrap_or("system"), lang::code());
+            return Ok(());
+        }
         Cmd::Run { command } => return run_limited(&command),
         Cmd::Config { key, value } => {
             let set = match (key, value) {
                 (Some(k), Some(v)) if k == "mcp" => Some((k, mcp_path(v, &cwd))),
                 (Some(k), Some(v)) => Some((k, v)),
-                (Some(_), None) => bail!("값도 적어야 함. 전체 설정은 minnow config"),
+                (Some(_), None) => bail!("{}", t!("값도 적어야 함. 전체 설정은 minnow config")),
                 (None, _) => None,
             };
             let c: Config = connect()?.get(Op::Config { set })?;
-            println!("sleep-minutes  {}  (0이면 재우지 않음)\nmax-running    {}  (0이면 제한 없음)", c.sleep_minutes, c.max_running);
-            println!("max-builds     {}  (minnow run으로 동시에 돌릴 수)\nimage-mb       {}  (에이전트마다, 0이면 끔)", c.max_builds, c.image_mb);
+            println!("{}", tr!("sleep-minutes  {0}  (0이면 재우지 않음)\nmax-running    {1}  (0이면 제한 없음)", c.sleep_minutes, c.max_running));
+            println!("{}", tr!("max-builds     {0}  (minnow run으로 동시에 돌릴 수)\nimage-mb       {1}  (에이전트마다, 0이면 끔)", c.max_builds, c.image_mb));
             println!("mcp            {}\nplugins        {}", c.mcp, c.plugins);
-            println!("scrollback-mb  {}  (터미널마다, 새로 여는 탭부터)", c.scrollback_mb);
-            println!("shell          {}", if c.shell.is_empty() { "(OS 기본값)" } else { &c.shell });
+            println!("{}", tr!("scrollback-mb  {0}  (터미널마다, 새로 여는 탭부터)", c.scrollback_mb));
+            println!("shell          {}", if c.shell.is_empty() { t!("(OS 기본값)") } else { &c.shell });
             let on = |b| if b { "on" } else { "off" };
-            println!("keep-awake     {}  (Claude가 일하는 동안 PC가 잠들지 않게 함)", on(c.keep_awake));
-            println!("restore-sessions {}  (데몬이 켜질 때 열려 있던 Claude를 이어서 엶)", on(c.restore_sessions));
-            println!("check-merged   {}  (PR 자동 확인. 모두 off면 gh를 스스로 부르지 않음)", on(c.check_merged));
+            println!("{}", tr!("keep-awake     {0}  (Claude가 일하는 동안 PC가 잠들지 않게 함)", on(c.keep_awake)));
+            println!("{}", tr!("restore-sessions {0}  (데몬이 켜질 때 열려 있던 Claude를 이어서 엶)", on(c.restore_sessions)));
+            println!("{}", tr!("check-merged   {0}  (PR 자동 확인. 모두 off면 gh를 스스로 부르지 않음)", on(c.check_merged)));
             println!("check-ci       {}\ncheck-review   {}\ncheck-conflict {}", on(c.check_ci), on(c.check_review), on(c.check_conflict));
             return Ok(());
         }
         Cmd::Inbox => {
             let mail: Vec<Message> = connect()?.get(Op::Inbox { mark_read: true })?;
             if mail.is_empty() {
-                println!("메시지 없음");
+                println!("{}", t!("메시지 없음"));
             }
             for m in mail {
                 let hint = if m.kind == Kind::Question && !m.answered {
-                    format!("  (답: minnow reply {} \"...\")", m.id)
+                    tr!("  (답: minnow reply {0} \"...\")", m.id)
                 } else {
                     String::new()
                 };
@@ -466,7 +470,7 @@ fn run(cmd: Cmd) -> Result<()> {
             for w in git::worktrees(&cwd)? {
                 let known = spaces.iter().find(|x| x.path == w.path);
                 let (id, title) = known.map_or(("-", ""), |x| (x.id.as_str(), x.title.as_str()));
-                println!("{id}  {title}  [{}]  {}", w.branch.as_deref().unwrap_or("분리됨"), w.path.display());
+                println!("{id}  {title}  [{}]  {}", w.branch.as_deref().unwrap_or(t!("분리됨")), w.path.display());
                 if let Some(m) = known.and_then(|x| x.memo.as_ref()) {
                     println!("    {m}");
                 }
@@ -484,7 +488,7 @@ fn run(cmd: Cmd) -> Result<()> {
                 None => Ok(None),
                 Some("on") => Ok(Some(true)),
                 Some("off") => Ok(Some(false)),
-                _ => bail!("{name}은 on 또는 off"),
+                _ => bail!("{}", tr!("{0}은 on 또는 off", name)),
             };
             let (install, setup_wait) = (on(install, "--install")?, on(setup_wait, "--setup-wait")?);
             let setup_when = match setup_when.as_deref() {
@@ -492,7 +496,7 @@ fn run(cmd: Cmd) -> Result<()> {
                 Some("run") => Some(When::Run),
                 Some("ask") => Some(When::Ask),
                 Some("skip") => Some(When::Skip),
-                _ => bail!("--setup-when은 run, ask, skip 중 하나"),
+                _ => bail!("{}", t!("--setup-when은 run, ask, skip 중 하나")),
             };
             let setup = setup.map(|t| if t.is_empty() { Ok(t) } else { text(t) }).transpose()?;
             let copy = copy.map(|c| c.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect());
@@ -512,17 +516,17 @@ fn run(cmd: Cmd) -> Result<()> {
             println!("{}  {}", x.title, pr_line(&x));
             if let Some(p) = &x.pr {
                 println!("{}\n{}", p.title, p.url);
-                p.failed.iter().for_each(|(name, url)| println!("  실패: {name}  {url}"));
+                p.failed.iter().for_each(|(name, url)| println!("{}", tr!("  실패: {0}  {1}", name, url)));
             }
             if let Some(agent) = send_ci {
                 client.call(Op::SendCi { space: x.id, agent })?;
-                println!("에이전트에게 알렸음");
+                println!("{}", t!("에이전트에게 알렸음"));
             }
             return Ok(());
         }
         Cmd::Shutdown { force } => {
             let Ok(s) = platform::connect(&platform::home()?) else {
-                println!("실행 중인 데몬 없음");
+                println!("{}", t!("실행 중인 데몬 없음"));
                 return Ok(());
             };
             Client::new(s).call(Op::Shutdown { force })?;
@@ -533,7 +537,7 @@ fn run(cmd: Cmd) -> Result<()> {
                 }
                 sleep(Duration::from_millis(50));
             }
-            println!("데몬을 껐음");
+            println!("{}", t!("데몬을 껐음"));
             return Ok(());
         }
         Cmd::Worktree { cmd: WorktreeCmd::Memo { worktree, text } } => Op::EditSpace { space: worktree, title: None, memo: Some(text) },
@@ -553,7 +557,7 @@ fn run(cmd: Cmd) -> Result<()> {
     };
     let asked = matches!(op, Op::Ask { .. });
     connect()?.call(op)?;
-    println!("{}", if asked { "질문을 보냈음. 이제 턴을 끝내면 답이 메시지로 옵니다." } else { "완료" });
+    println!("{}", if asked { t!("질문을 보냈음. 이제 턴을 끝내면 답이 메시지로 옵니다.") } else { t!("완료") });
     Ok(())
 }
 
@@ -561,7 +565,7 @@ fn run(cmd: Cmd) -> Result<()> {
 fn open_app() -> Result<()> {
     let app = env::current_exe()?.with_file_name(format!("minnow-app{}", env::consts::EXE_SUFFIX));
     if !app.is_file() {
-        bail!("{}가 없음. `cargo build --release --workspace`로 만드세요", app.display());
+        bail!("{}", tr!("{0}가 없음. `cargo build --release --workspace`로 만드세요", app.display()));
     }
     let null = std::process::Stdio::null;
     std::process::Command::new(app).stdin(null()).stdout(null()).stderr(null()).spawn()?;
@@ -569,12 +573,12 @@ fn open_app() -> Result<()> {
 }
 
 fn main() {
-    let result = match Cli::parse().cmd {
+    let result = match cli().cmd {
         Some(cmd) => run(cmd),
         None => open_app(),
     };
     if let Err(e) = result {
-        eprintln!("오류: {e:#}");
+        eprintln!("{}", tr!("오류: {0}", format!("{:#}", e)));
         std::process::exit(1);
     }
 }

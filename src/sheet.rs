@@ -36,21 +36,21 @@ pub fn is_sheet(path: &Path) -> bool {
 /// `at`이 None이면 숨기지 않은 첫 시트.
 pub fn read(path: &Path, at: Option<usize>) -> Result<Sheet> {
     if !is_sheet(path) {
-        bail!("스프레드시트가 아님");
+        bail!("{}", t!("스프레드시트가 아님"));
     }
-    if path.metadata().context("파일을 열지 못함")?.len() > MAX_BYTES {
-        bail!("파일이 너무 큼");
+    if path.metadata().context(t!("파일을 열지 못함"))?.len() > MAX_BYTES {
+        bail!("{}", t!("파일이 너무 큼"));
     }
     if let Ok(mut z) = zip::ZipArchive::new(BufReader::new(File::open(path)?)) {
         let total: u64 = (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|f| f.size())).sum();
         if total > MAX_UNPACKED {
-            bail!("압축을 풀면 너무 커서 열지 않음");
+            bail!("{}", t!("압축을 풀면 너무 커서 열지 않음"));
         }
     }
-    let mut book = open_workbook_auto(path).map_err(|e| anyhow!("읽지 못함. 암호가 걸렸거나 손상된 파일일 수 있습니다: {e}"))?;
+    let mut book = open_workbook_auto(path).map_err(|e| anyhow!("{}", tr!("읽지 못함. 암호가 걸렸거나 손상된 파일일 수 있습니다: {0}", e)))?;
     let names: Vec<Name> = book.sheets_metadata().iter().map(|s| Name { name: s.name.clone(), hidden: s.visible != SheetVisible::Visible }).collect();
     let at = at.or_else(|| names.iter().position(|n| !n.hidden)).unwrap_or(0);
-    let name = names.get(at).context("시트가 없음")?.name.clone();
+    let name = names.get(at).context(t!("시트가 없음"))?.name.clone();
     let mut t = Table::default();
     // 떨어진 칸 두 개만 있어도 전체 범위를 만들지 않도록, 되는 형식은 칸을 하나씩 읽는다.
     macro_rules! cells {

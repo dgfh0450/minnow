@@ -18,8 +18,8 @@ async function measure(force = false) {
 setInterval(() => measure(), MEMORY_EVERY);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) measure(); });
 
-const spaceName = id => st.spaces.find(x => x.id === id)?.title || '알 수 없음';
-const tabName = a => (!a ? '끝난 탭' : a.tab === 'aux' ? '보조 터미널' : nameOf(a));
+const spaceName = id => st.spaces.find(x => x.id === id)?.title || tr('알 수 없음');
+const tabName = a => (!a ? tr('끝난 탭') : nameOf(a));
 /** 보고 있는 worktree를 맨 위에 둔다. */
 const bySpace = (list, order) => {
   const m = new Map();
@@ -32,13 +32,13 @@ function memoryMenu(e) {
   popover(e, redraw => {
     U.redraw = () => { if (!$('menu').hidden && $('menu').dataset.of === 'memory') redraw(); };
     const u = U.data;
-    if (!u) return [h('h4', {}, '메모리'), h('small.hint', {}, U.error || '재는 중…')];
-    return [h('h4', {}, h('span.fill', {}, '메모리'), size(u.total)),
+    if (!u) return [h('h4', {}, tr('메모리')), h('small.hint', {}, U.error || tr('재는 중…'))];
+    return [h('h4', {}, h('span.fill', {}, tr('메모리')), size(u.total)),
       ...bySpace(u.tabs, (a, b) => sum(b) - sum(a)).map(([id, tabs]) => h('div.use', {}, h('button.use-head', { onclick: () => { $('menu').hidden = true; selectSpace(id); } }, h('span.fill', {}, spaceName(id)), size(sum(tabs))),
-        tabs.sort((a, b) => b.memory - a.memory).map(t => h('button.use-row', { title: `프로세스 ${t.processes}개`, onclick: () => { $('menu').hidden = true; if (agent(t.id)?.tab !== 'aux') selectSpace(id, t.id); else selectSpace(id); } },
+        tabs.sort((a, b) => b.memory - a.memory).map(t => h('button.use-row', { title: tr`프로세스 ${t.processes}개`, onclick: () => { $('menu').hidden = true; if (agent(t.id)?.tab !== 'aux') selectSpace(id, t.id); else selectSpace(id); } },
           agent(t.id) && kind(agent(t.id)), h('span.fill', {}, tabName(agent(t.id))), size(t.memory))))),
-      h('h5', {}, h('span.fill', {}, '데몬'), size(u.daemon)), h('div.use-row.dim', {}, h('span.fill', {}, '이 창 (합계에 넣지 않음)'), size(u.caller)),
-      h('small.hint', {}, '하위 프로세스를 포함합니다. 여러 프로세스가 함께 쓰는 메모리는 겹쳐 세어질 수 있습니다.')];
+      h('h5', {}, h('span.fill', {}, tr('데몬')), size(u.daemon)), h('div.use-row.dim', {}, h('span.fill', {}, tr('이 창 (합계에 넣지 않음)')), size(u.caller)),
+      h('small.hint', {}, tr('하위 프로세스를 포함합니다. 여러 프로세스가 함께 쓰는 메모리는 겹쳐 세어질 수 있습니다.'))];
   }, 'memory');
   measure(true);
 }
@@ -58,15 +58,15 @@ function portMenu(e) {
     };
     if (!timer) { timer = -1; read(); }
     const list = U.ports;
-    return [h('h4', {}, h('span.fill', {}, '포트'), list?.length ? String(list.length) : ''),
-      U.portError ? h('small.hint', {}, `포트를 읽지 못했습니다: ${U.portError}`) : !list ? h('small.hint', {}, '워크스페이스 포트를 검색하는 중…')
-        : !list.length ? h('small.hint', {}, '워크스페이스 포트가 감지되지 않았습니다. 탭이나 보조 터미널에서 띄운 서버가 여기에 나옵니다.') : null,
+    return [h('h4', {}, h('span.fill', {}, tr('포트')), list?.length ? String(list.length) : ''),
+      U.portError ? h('small.hint', {}, tr`포트를 읽지 못했습니다: ${U.portError}`) : !list ? h('small.hint', {}, tr('워크스페이스 포트를 검색하는 중…'))
+        : !list.length ? h('small.hint', {}, tr('워크스페이스 포트가 감지되지 않았습니다. 탭이나 보조 터미널에서 띄운 서버가 여기에 나옵니다.')) : null,
       ...(U.portError || !list ? [] : bySpace(list, () => 0)).map(([id, ports]) => h('div.use', {}, h('button.use-head', { onclick: () => { $('menu').hidden = true; selectSpace(id); } }, h('span.fill', {}, spaceName(id))),
-        ports.map(p => h('div.use-row', {}, h('button.port', { title: `${portUrl(p)} 열기`, onclick: () => { $('menu').hidden = true; openWeb(portUrl(p)); } }, `:${p.port}`),
+        ports.map(p => h('div.use-row', {}, h('button.port', { title: tr`${portUrl(p)} 열기`, onclick: () => { $('menu').hidden = true; openWeb(portUrl(p)); } }, `:${p.port}`),
           h('span.fill', { title: `${p.process} · PID ${p.pid} · ${p.address}` }, `${p.process.replace(/\.exe$/i, '')} · ${tabName(agent(p.agent))}`),
-          iconButton('out', '브라우저에서 열기', () => { $('menu').hidden = true; openWeb(portUrl(p)); }, '.small'),
-          iconButton('copy', '주소 복사', () => copyText(portUrl(p)), '.small'),
-          p.can_stop && iconButton('stop', '프로세스 중지', () => stopPort(p), '.small')))))];
+          iconButton('out', tr('브라우저에서 열기'), () => { $('menu').hidden = true; openWeb(portUrl(p)); }, '.small'),
+          iconButton('copy', tr('주소 복사'), () => copyText(portUrl(p)), '.small'),
+          p.can_stop && iconButton('stop', tr('프로세스 중지'), () => stopPort(p), '.small')))))];
   }, 'ports');
 }
 /** 이 PC 어디서나 받는 주소면 localhost로 연다. */
@@ -76,6 +76,6 @@ const portUrl = p => {
 };
 async function stopPort(p) {
   $('menu').hidden = true;
-  if (!await ask(`:${p.port}의 프로세스를 중지할까요?`, `${p.process} (PID ${p.pid})\n${spaceName(p.space)} · ${tabName(agent(p.agent))}\n\n저장하지 않은 작업이 있으면 사라집니다. 탭은 그대로 둡니다.`, '중지', true)) return;
-  try { await invoke('stop_port', { agent: p.agent, pid: p.pid, port: p.port }); toast(`:${p.port}의 프로세스를 중지했습니다`); } catch (e) { fail(e); }
+  if (!await ask(tr`:${p.port}의 프로세스를 중지할까요?`, tr`${p.process} (PID ${p.pid})\n${spaceName(p.space)} · ${tabName(agent(p.agent))}\n\n저장하지 않은 작업이 있으면 사라집니다. 탭은 그대로 둡니다.`, tr('중지'), true)) return;
+  try { await invoke('stop_port', { agent: p.agent, pid: p.pid, port: p.port }); toast(tr`:${p.port}의 프로세스를 중지했습니다`); } catch (e) { fail(e); }
 }

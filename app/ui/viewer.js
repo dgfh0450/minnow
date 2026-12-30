@@ -9,7 +9,7 @@ const bytes = n => (n < 1024 ? `${n}B` : n < 1048576 ? `${(n / 1024).toFixed(1)}
 const docText = d => (d.model ? Editor.text(d) : d.text) || '';
 
 const loads = {};
-const script = src => loads[src] ||= new Promise((done, bad) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: () => { delete loads[src]; bad('미리보기를 불러오지 못함'); } })));
+const script = src => loads[src] ||= new Promise((done, bad) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: () => { delete loads[src]; bad(tr('미리보기를 불러오지 못함')); } })));
 let markdownReady;
 function loadMarkdown() {
   return markdownReady ||= Promise.all([script('vendor/markdown/marked.js'), script('vendor/markdown/purify.js')]).catch(e => { markdownReady = null; throw e; });
@@ -47,9 +47,9 @@ function renderMarkdown(d) {
   for (const img of body.querySelectorAll('img')) {
     const src = img.getAttribute('src') || '', path = nearby(d, src);
     img.removeAttribute('src');
-    const words = why => img.replaceWith(h('span.no-image', { title: src }, `${img.alt || '이미지'} (${why})`));
-    if (!path) { words(/^https?:/i.test(src) ? '외부 이미지는 불러오지 않습니다' : '표시할 수 없음'); continue; }
-    blobUrl(path).then(url => { (d.urls ||= []).push(url); if (d.closed) URL.revokeObjectURL(url); img.src = url; }, () => words('파일 미리보기를 로드하지 못했습니다'));
+    const words = why => img.replaceWith(h('span.no-image', { title: src }, `${img.alt || tr('이미지')} (${why})`));
+    if (!path) { words(/^https?:/i.test(src) ? tr('외부 이미지는 불러오지 않습니다') : tr('표시할 수 없음')); continue; }
+    blobUrl(path).then(url => { (d.urls ||= []).push(url); if (d.closed) URL.revokeObjectURL(url); img.src = url; }, () => words(tr('파일 미리보기를 로드하지 못했습니다')));
   }
   const used = new Map(), heads = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(el => {
     const slug = slugOf(el.textContent), n = used.get(slug) || 0;
@@ -68,8 +68,8 @@ function renderMarkdown(d) {
     }
     if (/^https?:/i.test(href)) return openWeb(href);
     const path = nearby(d, href);
-    if (path) openFile(path); else toast('이 링크는 열 수 없습니다', true);
-  }, onauxclick: e => e.preventDefault() }, front && h('details', {}, h('summary', {}, '머리말'), h('pre', {}, front)), body);
+    if (path) openFile(path); else toast(tr('이 링크는 열 수 없습니다'), true);
+  }, onauxclick: e => e.preventDefault() }, front && h('details', {}, h('summary', {}, tr('머리말')), h('pre', {}, front)), body);
   for (const a of page.querySelectorAll('a')) a.title = a.getAttribute('href') || '';
   return { page, heads };
 }
@@ -92,7 +92,7 @@ function mermaidUrl(code) {
   drawing = r.catch(() => {});
   return r;
 }
-const mermaidError = (e, code) => h('div.mermaid-error', {}, h('b', {}, icon('warn'), 'Mermaid 그림을 그리지 못했습니다'), h('pre', {}, String(e?.message || e)), code && h('pre', {}, code));
+const mermaidError = (e, code) => h('div.mermaid-error', {}, h('b', {}, icon('warn'), tr('Mermaid 그림을 그리지 못했습니다')), h('pre', {}, String(e?.message || e)), code && h('pre', {}, code));
 /** 코드 블록에 색을 입히고 Mermaid 블록을 그림으로 바꾼다. */
 async function decorate(page, d = {}) {
   const keep = u => { (d.urls ||= []).push(u); if (d.closed) URL.revokeObjectURL(u); return u; };
@@ -106,12 +106,12 @@ async function decorate(page, d = {}) {
     const text = el.textContent;
     try {
       const url = keep(await mermaidUrl(text));
-      el.parentElement.replaceWith(h('button.mermaid', { title: '눌러서 크게 보기', onclick: () => dialog('Mermaid', imageView({ title: 'Mermaid' }, async () => url), { ok: null, cancel: '닫기' }).classList.add('huge') }, h('img', { src: url, alt: 'Mermaid 그림' })));
+      el.parentElement.replaceWith(h('button.mermaid', { title: tr('눌러서 크게 보기'), onclick: () => dialog('Mermaid', imageView({ title: 'Mermaid' }, async () => url), { ok: null, cancel: tr('닫기') }).classList.add('huge') }, h('img', { src: url, alt: tr('Mermaid 그림') })));
     } catch (e) { el.parentElement.replaceWith(mermaidError(e, text)); }
   }
 }
 function mermaidView(d) {
-  const box = h('div.md-shell', {}, notice('미리보기 로드 중...'));
+  const box = h('div.md-shell', {}, notice(tr('미리보기 로드 중...')));
   mermaidUrl(docText(d)).then(url => box.replaceChildren(imageView(d, async () => url)), e => box.replaceChildren(h('div.scroll.md', {}, mermaidError(e, docText(d)))));
   return box;
 }
@@ -128,33 +128,33 @@ function viewerBody(d) {
   if (d.show === 'text') return isSvg(d.path) ? svgView(d) : isMermaid(d.path) ? mermaidView(d) : isCsv(d.path) ? csvView(d) : markdownView(d);
   if (d.show === 'sheet') return sheetView(d);
   if (d.show === 'image') return imageView(d, () => blobUrl(d.path));
-  if (d.show === 'binary') return notice('바이너리 파일 - 표시할 수 없음', bytes(d.size), outsideButton(d));
-  if (d.show === 'large') return notice(`이 파일은 너무 커서 열 수 없습니다 (${bytes(d.size)})`, `${bytes(d.limit)}까지 열 수 있습니다.`, outsideButton(d));
-  if (d.show === 'error') return h('div.viewer', {}, h('div.failed', { role: 'alert' }, icon('warn'), h('div', {}, h('b', {}, '파일을 로드할 수 없습니다.'), h('p.text', {}, d.error)),
-    h('button.btn', { onclick: () => reloadDoc(d) }, '다시 시도')));
-  return notice('로드 중...');
+  if (d.show === 'binary') return notice(tr('바이너리 파일 - 표시할 수 없음'), bytes(d.size), outsideButton(d));
+  if (d.show === 'large') return notice(tr`이 파일은 너무 커서 열 수 없습니다 (${bytes(d.size)})`, tr`${bytes(d.limit)}까지 열 수 있습니다.`, outsideButton(d));
+  if (d.show === 'error') return h('div.viewer', {}, h('div.failed', { role: 'alert' }, icon('warn'), h('div', {}, h('b', {}, tr('파일을 로드할 수 없습니다.')), h('p.text', {}, d.error)),
+    h('button.btn', { onclick: () => reloadDoc(d) }, tr('다시 시도'))));
+  return notice(tr('로드 중...'));
 }
 const notice = (title, text, button) => h('div.viewer', {}, h('p', {}, title), text && h('small', {}, text), button);
-const outsideButton = d => h('button.btn', { onclick: () => openOutside(d.path) }, '기본 앱으로 열기');
+const outsideButton = d => h('button.btn', { onclick: () => openOutside(d.path) }, tr('기본 앱으로 열기'));
 async function openOutside(path) {
   if (/\.(exe|com|bat|cmd|ps1|msi|msix|scr|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|reg|jar|pif|cpl|app|command|sh|desktop|appref-ms|chm|msc)$/i.test(path)
-    && !await ask('실행되는 파일입니다', `${path}\n\n기본 앱으로 열면 이 컴퓨터에서 프로그램이 실행될 수 있습니다.`, '그래도 열기', true)) return;
+    && !await ask(tr('실행되는 파일입니다'), tr`${path}\n\n기본 앱으로 열면 이 컴퓨터에서 프로그램이 실행될 수 있습니다.`, tr('그래도 열기'), true)) return;
   invoke('open_outside', { target: path, reveal: false }).catch(fail);
 }
 
 function markdownView(d) {
-  const box = h('div.md-shell', {}, h('div.viewer', {}, h('p', {}, '미리보기 로드 중...')));
+  const box = h('div.md-shell', {}, h('div.viewer', {}, h('p', {}, tr('미리보기 로드 중...'))));
   loadMarkdown().then(() => {
     const { page, heads } = renderMarkdown(d), top = Math.min(...heads.map(x => x.level));
     const scroll = h('div.scroll.md-scroll', { onscroll: () => { d.top = scroll.scrollTop; } }, page);
-    box.replaceChildren(scroll, ...(d.toc ? [h('nav.toc', { 'aria-label': '목차' }, h('b', {}, '목차'),
-      heads.length ? heads.map(x => h('button', { title: x.text, style: `padding-left:${8 + (x.level - top) * 12}px`, onclick: () => x.el.scrollIntoView() }, x.text)) : h('small', {}, '제목이 없습니다'))] : []));
+    box.replaceChildren(scroll, ...(d.toc ? [h('nav.toc', { 'aria-label': tr('목차') }, h('b', {}, tr('목차')),
+      heads.length ? heads.map(x => h('button', { title: x.text, style: `padding-left:${8 + (x.level - top) * 12}px`, onclick: () => x.el.scrollIntoView() }, x.text)) : h('small', {}, tr('제목이 없습니다')))] : []));
     const want = d.top || 0;
     scroll.scrollTop = want;
     const got = scroll.scrollTop;
     // 그림이 들어와 길어진 뒤에 보던 자리를 다시 맞춘다. 그사이 스크롤했으면 두어 둔다.
     decorate(page, d).then(() => { if (want > got && scroll.scrollTop === got) scroll.scrollTop = want; }, fail);
-  }).catch(e => box.replaceChildren(notice('파일 미리보기를 로드하지 못했습니다.', String(e))));
+  }).catch(e => box.replaceChildren(notice(tr('파일 미리보기를 로드하지 못했습니다.'), String(e))));
   return box;
 }
 const svgView = d => imageView(d, async () => URL.createObjectURL(new Blob([docText(d)], { type: 'image/svg+xml' })));
@@ -170,9 +170,9 @@ function imageView(d, load) {
     img.style.width = `${Math.max(1, img.naturalWidth * z)}px`;
     size.textContent = `${img.naturalWidth} × ${img.naturalHeight} · ${Math.round(z * 100)}%`;
   };
-  const box = h('div.image-view', {}, stage, h('div.image-bar', {}, size, iconButton('minus', '축소', () => set((d.zoom || fit()) / 1.25)),
-    iconButton('plus', '확대', () => set((d.zoom || fit()) * 1.25)), h('button.seg', { onclick: () => set(null) }, '화면에 맞추기'), h('button.seg', { onclick: () => set(1) }, '실제 크기')));
-  const bad = () => box.replaceChildren(notice('파일 미리보기를 로드하지 못했습니다.', null, outsideButton(d)));
+  const box = h('div.image-view', {}, stage, h('div.image-bar', {}, size, iconButton('minus', tr('축소'), () => set((d.zoom || fit()) / 1.25)),
+    iconButton('plus', tr('확대'), () => set((d.zoom || fit()) * 1.25)), h('button.seg', { onclick: () => set(null) }, tr('화면에 맞추기')), h('button.seg', { onclick: () => set(1) }, tr('실제 크기'))));
+  const bad = () => box.replaceChildren(notice(tr('파일 미리보기를 로드하지 못했습니다.'), null, outsideButton(d)));
   img.onload = () => { set(d.zoom || null); new ResizeObserver(() => { if (!d.zoom) set(null); }).observe(stage); };
   img.onerror = bad;
   load().then(url => { (d.urls ||= []).push(url); if (d.closed) URL.revokeObjectURL(url); img.src = url; }, bad);

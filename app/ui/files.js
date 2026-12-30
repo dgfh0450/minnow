@@ -31,10 +31,10 @@ const tree = { ignored: load('showIgnored', true), dots: load('showDots', true),
 function treeHead(x) {
   const say = (k, name) => v => { tree[k] = v; store(name, v); drawPanel(); };
   return h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, x?.path ? folderName(x.path) : ''), x?.path && [
-    iconButton('newfile', '새 파일', () => startNaming('file', x.path), '.small'), iconButton('newfolder', '새 폴더', () => startNaming('folder', x.path), '.small'),
-    iconButton('collapse', '모두 축소', () => { st.open.clear(); readPanel(true); }, '.small'),
-    iconButton('sliders', '보기 옵션', e => popover(e, () => [
-      toggle('Git이 무시한 파일 표시', tree.ignored, say('ignored', 'showIgnored')), toggle('도트 파일 표시', tree.dots, say('dots', 'showDots'))]), '.small')]);
+    iconButton('newfile', tr('새 파일'), () => startNaming('file', x.path), '.small'), iconButton('newfolder', tr('새 폴더'), () => startNaming('folder', x.path), '.small'),
+    iconButton('collapse', tr('모두 축소'), () => { st.open.clear(); readPanel(true); }, '.small'),
+    iconButton('sliders', tr('보기 옵션'), e => popover(e, () => [
+      toggle(tr('Git이 무시한 파일 표시'), tree.ignored, say('ignored', 'showIgnored')), toggle(tr('도트 파일 표시'), tree.dots, say('dots', 'showDots'))]), '.small')]);
 }
 
 function treeRows(root, list) {
@@ -57,7 +57,7 @@ function treeRows(root, list) {
 
 function namingRow(depth, e) {
   const n = tree.naming, dir = e ? e.dir : n.kind === 'folder';
-  const input = h('input', { value: n.value, spellcheck: false, 'aria-label': '이름', oninput: () => { n.value = input.value; }, onkeydown: v => {
+  const input = h('input', { value: n.value, spellcheck: false, 'aria-label': tr('이름'), oninput: () => { n.value = input.value; }, onkeydown: v => {
     if (v.isComposing || (v.key !== 'Enter' && v.key !== 'Escape')) return;
     v.preventDefault();
     v.stopPropagation();
@@ -108,7 +108,7 @@ const docsUnder = path => [['', st.shared], ...Object.entries(st.docs)].flatMap(
 async function renamePath(root, from, name) {
   const lost = docsUnder(from).filter(x => unsaved(x.d));
   if (lost.length) {
-    if (!await ask('저장하지 않은 내용이 있습니다', `${lost.map(x => x.d.title).join(', ')}\n\n먼저 저장하고 이름을 바꿀까요?`, '저장하고 바꾸기')) return false;
+    if (!await ask(tr('저장하지 않은 내용이 있습니다'), tr`${lost.map(x => x.d.title).join(', ')}\n\n먼저 저장하고 이름을 바꿀까요?`, tr('저장하고 바꾸기'))) return false;
     for (const x of lost) await saveDoc(x.d);
     if (lost.some(x => unsaved(x.d))) return false; // 저장하지 못한 까닭은 이미 알렸다.
   }
@@ -129,10 +129,10 @@ async function renamePath(root, from, name) {
 }
 async function removePath(e) {
   const root = space().path, open = docsUnder(e.path), lost = open.filter(x => unsaved(x.d));
-  if (!await ask(`"${e.name}"을(를) 휴지통으로 보낼까요?`, `${e.path}${e.dir ? '\n\n폴더 안의 파일도 모두 함께 갑니다.' : ''}${lost.length ? `\n\n저장하지 않은 내용은 사라집니다: ${lost.map(x => x.d.title).join(', ')}` : ''}`, '휴지통으로 보내기', true, lost.length ? undefined : 'file')) return;
+  if (!await ask(tr`"${e.name}"을(를) 휴지통으로 보낼까요?`, `${e.path}${e.dir ? tr('\n\n폴더 안의 파일도 모두 함께 갑니다.') : ''}${lost.length ? tr`\n\n저장하지 않은 내용은 사라집니다: ${lost.map(x => x.d.title).join(', ')}` : ''}`, tr('휴지통으로 보내기'), true, lost.length ? undefined : 'file')) return;
   try { await invoke('remove_path', { root, path: e.path, forever: false }); } catch (why) {
-    if (String(why) === '취소했습니다') return;
-    if (!await ask('휴지통으로 보내지 못했습니다', `${why}\n\n${e.path}\n\n영구 삭제할까요? 되돌릴 수 없습니다.`, '영구 삭제', true)) return;
+    if (says(why, '취소했습니다')) return;
+    if (!await ask(tr('휴지통으로 보내지 못했습니다'), tr`${why}\n\n${e.path}\n\n영구 삭제할까요? 되돌릴 수 없습니다.`, tr('영구 삭제'), true)) return;
     try { await invoke('remove_path', { root, path: e.path, forever: true }); } catch (e) { fail(e); return readPanel(true); }
   }
   for (const { d, id } of open) dropDoc(d, id);
@@ -145,14 +145,14 @@ function fileMenu(v, e) {
   const x = space(), root = x.path, path = e?.path || root, dir = !e || e.dir ? path : parentOf(path);
   const rel = e ? path.slice(root.length).replace(/^[\\/]/, '') : '';
   menu(v, [
-    ['새 파일', () => startNaming('file', dir)], ['새 폴더', () => startNaming('folder', dir)], '-',
-    e && !e.dir && ['기본 앱으로 열기', () => openOutside(path)],
-    [MAC ? 'Finder에서 보기' : '파일 탐색기에서 보기', () => invoke('open_outside', { target: path, reveal: !!e }).catch(fail)],
-    ['터미널에서 열기', () => openTab('shell', dir)],
-    (!e || e.dir) && ['폴더에서 찾기...', () => findIn(rel.replaceAll('\\', '/'))], '-',
-    ['경로 복사', () => copyText(path)], e && ['상대 경로 복사', () => copyText(rel)],
-    ...(e ? ['-', ['이름 바꾸기', () => startNaming('rename', parentOf(path), e)],
-      ['복제', () => invoke('duplicate_path', { root, path }).then(() => readPanel(true), fail)], ['삭제', () => removePath(e), '', true]] : []),
+    [tr('새 파일'), () => startNaming('file', dir)], [tr('새 폴더'), () => startNaming('folder', dir)], '-',
+    e && !e.dir && [tr('기본 앱으로 열기'), () => openOutside(path)],
+    [MAC ? tr('Finder에서 보기') : tr('파일 탐색기에서 보기'), () => invoke('open_outside', { target: path, reveal: !!e }).catch(fail)],
+    [tr('터미널에서 열기'), () => openTab('shell', dir)],
+    (!e || e.dir) && [tr('폴더에서 찾기...'), () => findIn(rel.replaceAll('\\', '/'))], '-',
+    [tr('경로 복사'), () => copyText(path)], e && [tr('상대 경로 복사'), () => copyText(rel)],
+    ...(e ? ['-', [tr('이름 바꾸기'), () => startNaming('rename', parentOf(path), e)],
+      [tr('복제'), () => invoke('duplicate_path', { root, path }).then(() => readPanel(true), fail)], [tr('삭제'), () => removePath(e), '', true]] : []),
   ]);
 }
 
@@ -187,7 +187,7 @@ function quickOpen() {
     ...(st.changes && st.panelSpace === x.id ? st.changes.list.filter(f => f.kind !== 'D').map(f => `${st.changes.root}/${f.path}`.replaceAll('\\', '/')).filter(p => p.startsWith(`${x.path.replaceAll('\\', '/')}/`)).map(p => p.slice(x.path.length + 1)) : [])])];
   let at = 0, rows = [], more = false, loading = true;
   if (known.root !== x.path) Object.assign(known, { root: x.path, list: [] });
-  const list = h('div.results'), input = h('input.find', { placeholder: '파일 이름으로 열기 (이름:42로 줄 이동)', spellcheck: false, 'aria-label': '파일 이름', oninput: () => { at = 0; draw(); }, onkeydown: e => {
+  const list = h('div.results'), input = h('input.find', { placeholder: tr('파일 이름으로 열기 (이름:42로 줄 이동)'), spellcheck: false, 'aria-label': tr('파일 이름'), oninput: () => { at = 0; draw(); }, onkeydown: e => {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { at = (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % (rows.length || 1); draw(); } else if (e.key === 'Enter') go(rows[at]); else return;
     e.preventDefault();
@@ -199,7 +199,7 @@ function quickOpen() {
     rows = q ? known.list.map(p => [fuzzy(q, p), p]).filter(r => r[0] >= 0).sort((a, b) => b[0] - a[0]).slice(0, 60).map(r => r[1]) : [...new Set([...recent, ...known.list.slice(0, 60)])].slice(0, 60);
     at = Math.min(at, Math.max(0, rows.length - 1));
     list.replaceChildren(...rows.map((p, i) => { const cut = p.lastIndexOf('/'); return h(`button.result${i === at ? '.on' : ''}`, { title: p, onmousedown: e => e.preventDefault(), onclick: () => go(p) }, fileIcon(p), h('span', {}, p.slice(cut + 1)), h('small.fill', {}, p.slice(0, Math.max(0, cut)))); }),
-      ...(!rows.length ? [h('div.note-row', {}, loading ? '파일 목록을 읽는 중…' : '일치하는 파일이 없습니다')] : more ? [h('div.note-row', {}, '파일이 많아 일부만 찾습니다')] : []));
+      ...(!rows.length ? [h('div.note-row', {}, loading ? tr('파일 목록을 읽는 중…') : tr('일치하는 파일이 없습니다'))] : more ? [h('div.note-row', {}, tr('파일이 많아 일부만 찾습니다'))] : []));
     list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   };
   const d = h('dialog.quick', { onclose: () => { d.remove(); if (!showsDoc()) main.focus(); }, onclick: e => { if (e.target === d) d.close(); } }, input, list);
@@ -241,16 +241,16 @@ function openSearch() {
 function findIn(folder) { F.folder = folder; openSearch(); searchText(F.text, 0); }
 
 function searchHead() {
-  const input = h('input.find', { value: F.text, placeholder: '파일 내용 검색', spellcheck: false, 'aria-label': '파일 내용 검색', oninput: e => { if (!e.isComposing) searchText(input.value); },
+  const input = h('input.find', { value: F.text, placeholder: tr('파일 내용 검색'), spellcheck: false, 'aria-label': tr('파일 내용 검색'), oninput: e => { if (!e.isComposing) searchText(input.value); },
     oncompositionend: () => searchText(input.value), onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) searchText(input.value, 0); if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; searchText(''); } } });
   const flag = (k, t, label) => h(`button.flag${F[k] ? '.on' : ''}`, { title: label, 'aria-label': label, 'aria-pressed': String(F[k]), onmousedown: e => e.preventDefault(), onclick: () => { F[k] = !F[k]; searchText(input.value, 0); } }, t);
-  return [h('div.find-box.flags', {}, input, h('span', {}, flag('case', 'Aa', '대소문자 구분'), flag('word', 'ab|', '단어 단위'), flag('regex', '.*', '정규식'))),
-    F.folder && h('div.chip.small', {}, fileIcon(F.folder, true), h('span.fill', { title: F.folder }, F.folder), iconButton('x', '폴더 제한 풀기', () => { F.folder = ''; searchText(F.text, 0); }, '.small'))];
+  return [h('div.find-box.flags', {}, input, h('span', {}, flag('case', 'Aa', tr('대소문자 구분')), flag('word', 'ab|', tr('단어 단위')), flag('regex', '.*', tr('정규식')))),
+    F.folder && h('div.chip.small', {}, fileIcon(F.folder, true), h('span.fill', { title: F.folder }, F.folder), iconButton('x', tr('폴더 제한 풀기'), () => { F.folder = ''; searchText(F.text, 0); }, '.small'))];
 }
 function searchBody() {
-  if (F.error) return [h('div.empty', {}, `검색하지 못했습니다: ${F.error}`)];
-  if (!F.hits) return [h('div.empty', {}, F.loading ? '찾는 중…' : F.text ? '두 글자 이상 입력하세요.' : '이 워크스페이스의 파일 내용을 찾습니다. .gitignore에 걸린 파일은 뺍니다.')];
-  if (!F.hits.length) return [h('div.empty', {}, F.loading ? '찾는 중…' : '결과 없음')];
+  if (F.error) return [h('div.empty', {}, tr`검색하지 못했습니다: ${F.error}`)];
+  if (!F.hits) return [h('div.empty', {}, F.loading ? tr('찾는 중…') : F.text ? tr('두 글자 이상 입력하세요.') : tr('이 워크스페이스의 파일 내용을 찾습니다. .gitignore에 걸린 파일은 뺍니다.'))];
+  if (!F.hits.length) return [h('div.empty', {}, F.loading ? tr('찾는 중…') : tr('결과 없음'))];
   let find = null;
   try { find = new RegExp((F.word ? '(?<![\\p{L}\\p{N}_])' : '') + (F.regex ? `(?:${F.text})` : F.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + (F.word ? '(?![\\p{L}\\p{N}_])' : ''), F.case ? 'gu' : 'giu'); } catch { /* git과 문법이 조금 다르면 표시만 뺀다 */ }
   const marks = t => {
@@ -261,7 +261,7 @@ function searchBody() {
   };
   const files = new Map();
   for (const hit of F.hits) (files.get(hit.path) || files.set(hit.path, []).get(hit.path)).push(hit);
-  return [h('div.empty.sum', {}, `파일 ${files.size}개에서 결과 ${F.hits.length}개${F.more ? ' (더 있음. 검색어를 좁혀 보세요)' : ''}`), ...[...files].map(([path, hits]) => {
+  return [h('div.empty.sum', {}, tr`파일 ${files.size}개에서 결과 ${F.hits.length}개${F.more ? tr(' (더 있음. 검색어를 좁혀 보세요)') : ''}`), ...[...files].map(([path, hits]) => {
     const cut = path.lastIndexOf('/'), shut = F.folded.has(path);
     return h('div.found', {}, h('button.f', { title: path, onclick: () => { if (!F.folded.delete(path)) F.folded.add(path); drawPanel(); } }, icon(shut ? 'right' : 'down'), fileIcon(path), h('span.name', {}, path.slice(cut + 1)), h('span.dir', {}, path.slice(0, Math.max(0, cut))), h('span.num.dim', {}, String(hits.length))),
       !shut && hits.map(i => { const m = marks(i.text); return h('button.hit', { title: i.text, onclick: () => openFile(fullPath(i.path, F.root), { at: [i.line, i.col, m.len] }) }, h('i', {}, String(i.line)), h('span', {}, m.parts)); }));

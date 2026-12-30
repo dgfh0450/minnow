@@ -27,7 +27,7 @@ pub fn tidy(root: &Path, path: &Path, text: &str) -> Result<Option<Tidied>> {
     let up = || path.ancestors().skip(1).take_while(|d| d.starts_with(root));
     let (tool, mut cmd) = if ext == "rs" {
         let mut cmd = Command::new(platform::find_program("rustfmt"));
-        cmd.args(["--emit", "stdout", "--edition", &edition(up())]).current_dir(path.parent().context("잘못된 경로")?);
+        cmd.args(["--emit", "stdout", "--edition", &edition(up())]).current_dir(path.parent().context(t!("잘못된 경로"))?);
         ("rustfmt", cmd)
     } else if let (true, Some((dir, bin))) = (PRETTIER.contains(&ext.as_str()), up().find_map(prettier)) {
         let mut cmd = Command::new(platform::find_program("node"));
@@ -39,10 +39,10 @@ pub fn tidy(root: &Path, path: &Path, text: &str) -> Result<Option<Tidied>> {
     workspace::clean_env(&mut cmd);
     cmd.env_remove("FORCE_COLOR").env("NO_COLOR", "1");
     platform::quiet(&mut cmd);
-    let out = workspace::output_fed(cmd, Some(text.into()), LIMIT).with_context(|| format!("{tool} 실행 실패"))?;
-    let out = String::from_utf8(out).context("UTF-8이 아닌 결과")?;
+    let out = workspace::output_fed(cmd, Some(text.into()), LIMIT).with_context(|| tr!("{0} 실행 실패", tool))?;
+    let out = String::from_utf8(out).context(t!("UTF-8이 아닌 결과"))?;
     if out.trim().is_empty() && !text.trim().is_empty() {
-        bail!("{tool}가 빈 결과를 돌려줌");
+        bail!("{}", tr!("{0}가 빈 결과를 돌려줌", tool));
     }
     Ok(Some(Tidied { tool, text: out }))
 }

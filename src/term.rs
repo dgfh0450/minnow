@@ -133,7 +133,7 @@ unsafe impl Send for Term {}
 /// PNG 해독기는 `write`를 부르는 스레드마다 등록해야 한다. 전역 값도 바꾸므로 잠금 안에서 부른다.
 pub fn init_thread() {
     if let Err(e) = set_png_decoder(Some(Box::new(RustPngDecoder::new()))) {
-        eprintln!("PNG 해독기 등록 실패: {e}");
+        eprintln!("{}", tr!("PNG 해독기 등록 실패: {0}", e));
     }
 }
 
@@ -187,7 +187,7 @@ impl Term {
     pub fn resize(&mut self, rows: u16, cols: u16) {
         self.dialog = None;
         if let Err(e) = self.inner.resize(cols, rows, CELL.0, CELL.1) {
-            eprintln!("화면 크기 변경 실패: {e}");
+            eprintln!("{}", tr!("화면 크기 변경 실패: {0}", e));
         }
     }
 
@@ -249,7 +249,7 @@ impl Term {
 
     pub fn frame(&mut self) -> Frame {
         self.try_frame().unwrap_or_else(|e| {
-            eprintln!("화면을 읽지 못함: {e:#}");
+            eprintln!("{}", tr!("화면을 읽지 못함: {0}", format!("{:#}", e)));
             Frame::default()
         })
     }

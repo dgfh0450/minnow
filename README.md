@@ -1,5 +1,7 @@
 # minnow
 
+한국어 | [English](README.en.md)
+
 Claude Code 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 전환하는 가벼운 데스크톱 앱. 화면 배치는 Orca를 따른다.
 
 ## 설치
@@ -9,6 +11,10 @@ Claude Code 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 �
 **Mac**: `scripts/bundle-mac.sh`가 만든 dmg를 열어 `minnow.app`을 응용 프로그램 폴더로 옮긴다.
 
 서명하지 않은 앱이라 처음 켤 때 경고가 나온다. Windows는 "추가 정보 → 실행", Mac은 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누른다. Git과 Claude Code가 설치되어 있어야 하고, GitHub 기능에는 `gh`가 필요하다.
+
+## 언어
+
+한국어와 영어로 쓸 수 있다. PC의 언어를 따르고, 한국어가 아니면 영어로 나온다. Windows 설치 파일의 언어 창, 설정의 "일반", `minnow lang ko|en|system`에서 바꾼다.
 
 ## 빌드해서 시작
 
@@ -67,9 +73,9 @@ Claude가 확인이나 답을 기다리거나, 일을 마치거나, 실패하면
 Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널의 "그래프")는 브랜치가 갈라지고 합쳐진 모습을 보여 준다. 필터에서 현재 브랜치, 모든 브랜치, 고른 브랜치를 정한다. 커밋을 누르면 바뀐 파일이, 파일을 누르면 diff가 열린다. worktree에 열린 브랜치에는 에이전트 상태가 보이고, 누르면 그 worktree로 간다. 보기만 하며 저장소를 고치지 않는다.
 
 파일 목록을 오른쪽 클릭하면 새 파일, 새 폴더, 이름 바꾸기, 복제, 삭제(휴지통), 경로 복사, 터미널에서 열기, 폴더에서 찾기가 있다.
-터미널에 나온 `src/a.ts:42`나 웹 주소는 누르면 열린다. Claude Code처럼 마우스를 직접 쓰는 화면에서는 `Ctrl`(Mac은 `⌘`)+클릭이다.
+터미널에 나온 `src/a.ts:42`나 웹 주소는 누르면 열린다. 파일은 위쪽 탭으로 열린다. Claude Code처럼 마우스를 직접 쓰는 화면에서 웹 주소는 `Ctrl`(Mac은 `⌘`)+클릭이다.
 
-파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. Markdown, SVG, Mermaid(`.mmd`)는 미리보기로 열리고 "소스"를 눌러 고친다. 그림은 그대로 보인다. 10MB가 넘거나 글이 아닌 파일은 뷰어에 안내가 나오고, UTF-8이 아닌 파일은 읽기만 한다.
+파일을 누르면 편집기로 열린다. `Ctrl+S`(Mac은 `⌘S`)로 저장하고, 찾기 같은 단축키는 VS Code와 같다. `Ctrl+F`는 미리보기와 diff에서도 된다. Markdown, SVG, Mermaid(`.mmd`)는 미리보기로 열리고 "소스"를 눌러 고친다. 그림은 그대로 보인다. 10MB가 넘거나 글이 아닌 파일은 뷰어에 안내가 나오고, UTF-8이 아닌 파일은 읽기만 한다.
 
 CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. 보기 전용이며 값만 나온다(셀 색, 병합, 표시 형식, 차트는 빠진다). 2만 행, 256열까지 읽는다.
 
@@ -100,6 +106,7 @@ CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. �
 | `minnow pr [worktree] [--send-ci <id>]` | PR 확인 / 실패한 CI를 에이전트에 전달 |
 | `minnow run -- <빌드 명령>` | 동시에 도는 수를 제한해서 실행 |
 | `minnow ports` | 탭에서 띄운 서버가 연 포트 |
+| `minnow lang [system\|ko\|en]` | 표시 언어 |
 | `minnow config [키 값]` / `mem` / `shutdown [--force]` | 설정 / 메모리 / 데몬 종료 |
 
 에이전트에게 "worker로 나눠서 해 줘"라고 하면 스스로 `minnow guide`를 읽고 위 명령을 쓴다.
@@ -148,10 +155,17 @@ CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. �
 - `usage.rs` 탭별 메모리와 포트, `project.rs` 고른 폴더 살피기와 복제
 - `app/ui/settings.js` 설정 페이지, `activity.js` 활동 패널, `project.js` 프로젝트 추가, `usage.js` 메모리와 포트 목록
 - `sessions.rs` Claude 대화 기록 읽기와 검색, 탭 제목
+- `lang.rs`와 `app/ui/lang.js` 표시 언어, `locales/` 번역
 - `platform.rs` OS별 코드, `vendor/conpty` Microsoft의 새 ConPTY (MIT)
 - `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)
 
 상태와 설정은 `~/.minnow`에 있다 (`MINNOW_HOME`으로 변경). Claude의 전역 설정은 고치지 않는다.
+
+### 번역
+
+코드에는 한국어를 적고, `locales/en.json`이 한국어 문구마다 영어를 갖고 있다. 긴 글은 `@이름`으로 적고 `locales/ko.json`과 `locales/en.json`에 둔다. Windows 설치 화면은 `locales/setup.json`을 쓴다.
+문구를 고친 뒤에는 `python scripts/check-locales.py`를 돌린다. 빠진 번역, 안 쓰는 번역, 자리표시가 다른 번역을 찾는다.
+문서도 두 언어로 둔다: `README.md`와 `README.en.md`, `CHANGELOG.md`와 `CHANGELOG.en.md`.
 
 ## 앱 아이콘
 

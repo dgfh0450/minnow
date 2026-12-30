@@ -1,7 +1,7 @@
 // 왼쪽 패널의 활동: 확인이 필요하거나 끝난 에이전트와 받은 메시지. Orca의 활동 목록을 따른다.
 
-const ACT_FILTER = { all: '모든 상태', attention: '확인 필요', done: '완료', failed: '실패' };
-const FROM = { question: '질문', done: '완료 보고', notice: '알림' };
+const ACT_FILTER = { all: tr('모든 상태'), attention: tr('확인 필요'), done: tr('완료'), failed: tr('실패') };
+const FROM = { question: tr('질문'), done: tr('완료 보고'), notice: tr('알림') };
 const A = {
   mail: [], loading: false, again: false, rev: -1,
   open: null, sel: null,             // 펼친 메시지, 마지막으로 연 줄
@@ -33,12 +33,12 @@ function activities() {
     if (m?.gone && !ask) continue;
     const x = st.spaces.find(x => x.id === a.space);
     out.push({ key: `agent:${a.id}`, agent: a.id, at: a.since, todo: ask, read: !ask && (m ? !!m.read : !a.attention), kind: ask ? 'attention' : bad ? 'failed' : 'done',
-      title: nameOf(a), badge: ask ? '확인 필요' : bad ? '실패' : '', line: ask ? '승인이나 답을 기다리고 있습니다.' : bad ? a.note || '실패했습니다.' : a.note || oneLine(a.last_message), where: where(x), status: a.status });
+      title: nameOf(a), badge: ask ? tr('확인 필요') : bad ? tr('실패') : '', line: ask ? tr('승인이나 답을 기다리고 있습니다.') : bad ? a.note || tr('실패했습니다.') : a.note || oneLine(a.last_message), where: where(x), status: a.status });
   }
   for (const m of A.mail) {
     const a = agent(m.from), todo = m.kind === 'question' && !m.answered && !!a && live(a), x = st.spaces.find(x => x.id === (a?.space ?? m.from));
     out.push({ key: `mail:${m.id}`, mail: m, at: m.at, todo, read: !todo && m.delivery === 'delivered', kind: todo ? 'attention' : m.kind === 'done' ? 'done' : 'all',
-      title: a ? nameOf(a) : x?.title || (m.from === 'user' ? '나' : m.from), badge: todo ? '답 필요' : FROM[m.kind] || '메시지', line: oneLine(m.body), where: where(x) || '받은 메시지', from: a?.id, space: x?.id });
+      title: a ? nameOf(a) : x?.title || (m.from === 'user' ? tr('나') : m.from), badge: todo ? tr('답 필요') : FROM[m.kind] || tr('메시지'), line: oneLine(m.body), where: where(x) || tr('받은 메시지'), from: a?.id, space: x?.id });
   }
   return out.sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 }
@@ -114,7 +114,7 @@ async function answerMail(m) {
   if (!body || await act('reply', { id: m.id, body }) === undefined) return;
   A.drafts.delete(m.id);
   A.open = null;
-  toast('답을 보냈습니다');
+  toast(tr('답을 보냈습니다'));
   await loadMail();
   drawActivity(true);
 }
@@ -137,51 +137,51 @@ function drawActivity(force = false) {
   const picked = can.filter(e => A.picked.has(e.key)), unread = all.some(e => !e.read && !e.todo);
   if (!box.firstChild) box.append(h('div.act-head'), h('div.act-bar'), h('div.act-find'), h('div.act-list', { tabIndex: -1, onkeydown: moveAct }));
   const [head, bar, find, rows] = box.children;
-  part(head, [all.length, unread], () => [h('b', {}, '활동'), h('small', {}, all.length ? `항목 ${all.length}개` : ''), h('span.fill'),
-    h('button.seg', { disabled: !unread, title: '모두 읽음으로 표시', onclick: () => markActs(activities().filter(e => !e.read && !e.todo), 'read') }, '모두 읽음')]);
+  part(head, [all.length, unread], () => [h('b', {}, tr('활동')), h('small', {}, all.length ? tr`항목 ${all.length}개` : ''), h('span.fill'),
+    h('button.seg', { disabled: !unread, title: tr('모두 읽음으로 표시'), onclick: () => markActs(activities().filter(e => !e.read && !e.todo), 'read') }, tr('모두 읽음'))]);
   part(bar, [can.length, picked.length, picked.some(e => e.read), picked.some(e => !e.read), A.unread, A.status, A.finding], () => {
-    const box = h('input', { type: 'checkbox', disabled: !can.length, checked: picked.length > 0 && picked.length === can.length, indeterminate: picked.length > 0 && picked.length < can.length, title: '모두 선택', 'aria-label': '모두 선택',
+    const box = h('input', { type: 'checkbox', disabled: !can.length, checked: picked.length > 0 && picked.length === can.length, indeterminate: picked.length > 0 && picked.length < can.length, title: tr('모두 선택'), 'aria-label': tr('모두 선택'),
       onchange: () => { const on = picked.length < can.length; A.picked = new Set(on ? can.map(e => e.key) : []); drawActivity(true); } });
     const by = test => () => { A.picked = new Set(can.filter(test).map(e => e.key)); drawActivity(true); };
-    const start = [box, h('button.icon.small.thin', { title: '선택 기준', 'aria-label': '선택 기준', disabled: !can.length, onclick: e => menu(e, [['모두', by(() => true)], ['없음', by(() => false)], ['읽음', by(x => x.read)], ['읽지 않음', by(x => !x.read)]]) }, icon('down'))];
-    if (picked.length) return [...start, h('span.fill', {}, `${picked.length}개 선택됨`), picked.some(e => !e.read) && iconButton('check', '읽음으로 표시', () => markActs(picked, 'read'), '.small'),
-      picked.some(e => e.read) && iconButton('unread', '읽지 않음으로 표시', () => markActs(picked, 'unread'), '.small'), iconButton('x', '지우기', () => markActs(picked, 'clear'), '.small')];
-    return [...start, h(`button.chip${A.unread ? '.on' : ''}`, { 'aria-pressed': String(A.unread), title: '읽지 않은 것만 보기', onclick: () => setAct({ unread: !A.unread }) }, icon('unread'), A.status === 'all' && '읽지 않음'),
-      h(`button.chip${A.status === 'all' ? '' : '.on'}`, { title: '상태별 필터', onclick: e => menu(e, Object.entries(ACT_FILTER).map(([k, t]) => [t, () => setAct({ status: k }), k === A.status ? '✓' : ''])) }, icon('filter'), A.status !== 'all' && ACT_FILTER[A.status], icon('down')),
-      h('span.fill'), iconButton('search', A.finding ? '검색 지우기' : '활동 검색', () => { A.finding = !A.finding; A.q = ''; drawActivity(true); find.querySelector('input')?.focus(); }, `.small${A.finding ? '.on' : ''}`)];
+    const start = [box, h('button.icon.small.thin', { title: tr('선택 기준'), 'aria-label': tr('선택 기준'), disabled: !can.length, onclick: e => menu(e, [[tr('모두'), by(() => true)], [tr('없음'), by(() => false)], [tr('읽음'), by(x => x.read)], [tr('읽지 않음'), by(x => !x.read)]]) }, icon('down'))];
+    if (picked.length) return [...start, h('span.fill', {}, tr`${picked.length}개 선택됨`), picked.some(e => !e.read) && iconButton('check', tr('읽음으로 표시'), () => markActs(picked, 'read'), '.small'),
+      picked.some(e => e.read) && iconButton('unread', tr('읽지 않음으로 표시'), () => markActs(picked, 'unread'), '.small'), iconButton('x', tr('지우기'), () => markActs(picked, 'clear'), '.small')];
+    return [...start, h(`button.chip${A.unread ? '.on' : ''}`, { 'aria-pressed': String(A.unread), title: tr('읽지 않은 것만 보기'), onclick: () => setAct({ unread: !A.unread }) }, icon('unread'), A.status === 'all' && tr('읽지 않음')),
+      h(`button.chip${A.status === 'all' ? '' : '.on'}`, { title: tr('상태별 필터'), onclick: e => menu(e, Object.entries(ACT_FILTER).map(([k, t]) => [t, () => setAct({ status: k }), k === A.status ? '✓' : ''])) }, icon('filter'), A.status !== 'all' && ACT_FILTER[A.status], icon('down')),
+      h('span.fill'), iconButton('search', A.finding ? tr('검색 지우기') : tr('활동 검색'), () => { A.finding = !A.finding; A.q = ''; drawActivity(true); find.querySelector('input')?.focus(); }, `.small${A.finding ? '.on' : ''}`)];
   });
-  part(find, A.finding, () => [A.finding && h('input', { placeholder: '활동 필터링…', 'aria-label': '활동 검색', spellcheck: false, oninput: e => { A.q = e.target.value; drawActivity(true); },
+  part(find, A.finding, () => [A.finding && h('input', { placeholder: tr('활동 필터링…'), 'aria-label': tr('활동 검색'), spellcheck: false, oninput: e => { A.q = e.target.value; drawActivity(true); },
     onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); A.finding = false; A.q = ''; drawActivity(true); } } })]);
   const now = currentTab()?.id;
   const data = list.map(e => ({ ...e, when: ago(e.at), on: e.mail ? A.sel === e.key : !st.board && !showsDoc() && e.agent === now, picked: A.picked.has(e.key), open: !!e.mail && A.open === e.mail.id }));
   part(rows, [data, picked.length > 0, !!all.length], () => {
     if (list.length) return data.map(e => actRow(e, picked.length > 0));
     const filtered = all.length > 0;
-    return [h('div.act-empty', {}, icon('check'), h('b', {}, filtered ? '일치하는 활동 없음' : '모두 확인했습니다'),
-      filtered ? h('button.seg', { onclick: () => { A.finding = false; A.q = ''; setAct({ unread: false, status: 'all' }); } }, A.status === 'all' && !A.q ? '읽은 활동 표시' : '필터 지우기') : h('small', {}, '에이전트 알림이 여기에 표시됩니다.'))];
+    return [h('div.act-empty', {}, icon('check'), h('b', {}, filtered ? tr('일치하는 활동 없음') : tr('모두 확인했습니다')),
+      filtered ? h('button.seg', { onclick: () => { A.finding = false; A.q = ''; setAct({ unread: false, status: 'all' }); } }, A.status === 'all' && !A.q ? tr('읽은 활동 표시') : tr('필터 지우기')) : h('small', {}, tr('에이전트 알림이 여기에 표시됩니다.')))];
   });
 }
 
 function actRow(e, picking) {
   const m = e.mail, a = agent(e.agent || e.from);
-  const tools = !e.todo && h('span.act-tools', {}, iconButton(e.read ? 'unread' : 'check', e.read ? '읽지 않음으로 표시' : '읽음으로 표시', () => markActs([e], e.read ? 'unread' : 'read'), '.small'),
-    iconButton('x', '지우기', () => markActs([e], 'clear'), '.small'));
+  const tools = !e.todo && h('span.act-tools', {}, iconButton(e.read ? 'unread' : 'check', e.read ? tr('읽지 않음으로 표시') : tr('읽음으로 표시'), () => markActs([e], e.read ? 'unread' : 'read'), '.small'),
+    iconButton('x', tr('지우기'), () => markActs([e], 'clear'), '.small'));
   const more = ev => menu(ev, [
-    e.agent ? ['열기', () => openAct(e)] : [e.open ? '접기' : '열기', () => openAct(e)], m && a && ['보낸 탭으로 이동', () => selectSpace(a.space, a.id)], m && ['내용 복사', () => copyText(m.body)],
-    !e.todo && '-', !e.todo && (e.read ? ['읽지 않음으로 표시', () => markActs([e], 'unread')] : ['읽음으로 표시', () => markActs([e], 'read')]), !e.todo && ['목록에서 지우기', () => markActs([e], 'clear')]]);
+    e.agent ? [tr('열기'), () => openAct(e)] : [e.open ? tr('접기') : tr('열기'), () => openAct(e)], m && a && [tr('보낸 탭으로 이동'), () => selectSpace(a.space, a.id)], m && [tr('내용 복사'), () => copyText(m.body)],
+    !e.todo && '-', !e.todo && (e.read ? [tr('읽지 않음으로 표시'), () => markActs([e], 'unread')] : [tr('읽음으로 표시'), () => markActs([e], 'read')]), !e.todo && [tr('목록에서 지우기'), () => markActs([e], 'clear')]]);
   const el = h(`div.act${e.read ? '.read' : ''}${e.on ? '.on' : ''}${e.picked ? '.picked' : ''}${picking ? '.picking' : ''}`, { oncontextmenu: more },
-    h('button.act-row', { onclick: () => openAct(e), 'aria-expanded': m ? String(e.open) : undefined, 'aria-label': `${e.read ? '읽음' : '읽지 않음'}, ${e.title}, ${e.badge} ${e.line}` },
+    h('button.act-row', { onclick: () => openAct(e), 'aria-expanded': m ? String(e.open) : undefined, 'aria-label': `${e.read ? tr('읽음') : tr('읽지 않음')}, ${e.title}, ${e.badge} ${e.line}` },
       h('span.act-face', {}, a ? kind(a) : icon('bell')),
       h('span.act-main', {}, h('span.act-top', {}, h('b', {}, e.title), e.badge && h(`span.act-badge.${e.kind}`, {}, e.badge), h('small', {}, e.when)),
         !e.open && h('span.act-line', {}, e.line), h('span.act-where', {}, icon(m ? 'bell' : 'branch'), h('span', {}, e.where)))),
-    !e.todo && h('input.act-pick', { type: 'checkbox', checked: e.picked, 'aria-label': '선택', onclick: ev => { ev.preventDefault(); const range = ev.shiftKey; setTimeout(() => pickAct(e, range)); } }), tools);
+    !e.todo && h('input.act-pick', { type: 'checkbox', checked: e.picked, 'aria-label': tr('선택'), onclick: ev => { ev.preventDefault(); const range = ev.shiftKey; setTimeout(() => pickAct(e, range)); } }), tools);
   if (e.open) {
-    const area = e.todo && h('textarea', { value: A.drafts.get(m.id) || '', placeholder: '답 (Ctrl+Enter로 보내기)', oninput: ev => { A.drafts.set(m.id, ev.target.value); },
+    const area = e.todo && h('textarea', { value: A.drafts.get(m.id) || '', placeholder: tr('답 (Ctrl+Enter로 보내기)'), oninput: ev => { A.drafts.set(m.id, ev.target.value); },
       onkeydown: ev => {
         if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); answerMail(m); }
         if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ev.target.blur(); drawActivity(true); }
       } });
-    el.append(h('div.act-open', {}, h('div.text', {}, m.body), area, h('div.row', {}, h('span.fill'), a && h('button.btn', { onclick: () => selectSpace(a.space, a.id) }, '탭 열기'), area && h('button.btn.go', { onclick: () => answerMail(m) }, '답하기'))));
+    el.append(h('div.act-open', {}, h('div.text', {}, m.body), area, h('div.row', {}, h('span.fill'), a && h('button.btn', { onclick: () => selectSpace(a.space, a.id) }, tr('탭 열기')), area && h('button.btn.go', { onclick: () => answerMail(m) }, tr('답하기')))));
   }
   return el;
 }

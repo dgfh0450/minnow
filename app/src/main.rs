@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{cleanup, connect, files, git, github, graph, panel, platform, project, proto::*, sessions, sheet, tidy, usage};
+use minnow::{cleanup, connect, files, git, github, graph, lang, panel, platform, project, proto::*, sessions, sheet, t, tidy, usage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime::spawn_blocking, ipc::Channel};
@@ -337,7 +337,7 @@ async fn pick_folders(window: WebviewWindow, from: Option<PathBuf>) -> Answer {
 
 /// 부모 창을 정하지 않으면 다른 창 뒤에 떠서 아무 일도 없는 것처럼 보인다.
 fn picker(window: &WebviewWindow, from: Option<PathBuf>) -> FileDialogBuilder<tauri::Wry> {
-    let d = window.dialog().file().set_parent(window).set_title("폴더 선택");
+    let d = window.dialog().file().set_parent(window).set_title(t!("폴더 선택"));
     match from.filter(|p| p.is_dir()) {
         Some(p) => d.set_directory(p),
         None => d,
@@ -387,24 +387,37 @@ fn stop_clone(app: State<App>) {
     lock(&app.clone).store(true, Ordering::Relaxed);
 }
 
+/// 고른 언어를 저장하고 실제로 쓸 언어를 돌려준다.
+#[tauri::command]
+fn set_lang(lang: String) -> Result<&'static str, String> {
+    lang::set(&lang).map_err(|e| e.to_string())?;
+    Ok(lang::code())
+}
+
+fn lang_script() -> String {
+    format!("window.LOCALE={{picked:{:?},lang:{:?},en:{}}};", lang::picked().unwrap_or("system"), lang::code(), lang::EN)
+}
+
 fn main() {
     // minnow 안의 셸에서 열어도 에이전트가 아니라 사용자의 요청으로 보낸다. 아직 스레드가 없다.
     unsafe { std::env::remove_var("MINNOW_AGENT") };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // 첫 글자부터 고른 언어로 그려지게 어떤 스크립트보다 먼저 알려 준다.
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("lang").js_init_script(lang_script()).build())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, read_sheet, disk_version, save_file, original, diff,
             pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
-            git_graph, git_commit, git_commit_diff, tidy_text, notify_set, notify_test, memory, ports, stop_port
+            git_graph, git_commit, git_commit_diff, tidy_text, set_lang, notify_set, notify_test, memory, ports, stop_port
         ])
         .setup(|app| {
             notify::init(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("창을 열지 못함")
+        .expect(t!("창을 열지 못함"))
         .run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 lock(&handle.state::<App>().clone).store(true, Ordering::Relaxed);

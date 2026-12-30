@@ -1,4 +1,6 @@
 //! 데몬, CLI, GUI가 함께 쓰는 코드.
+#[macro_use]
+pub mod lang;
 pub mod cleanup;
 pub mod daemon;
 pub mod files;
@@ -36,7 +38,7 @@ pub fn connect() -> Result<Client> {
             return Ok(Client::new(s));
         }
     }
-    bail!("데몬이 시작되지 않음. 로그: {}", home.join("daemon.log").display())
+    bail!("{}", tr!("데몬이 시작되지 않음. 로그: {0}", home.join("daemon.log").display()))
 }
 
 /// 떠 있는 데몬에만 연결한다. 때때로 재는 일이 데몬을 되살리지 않게 한다.
@@ -46,22 +48,22 @@ pub fn attach() -> Result<Client> {
 
 pub fn pr_line(x: &Space) -> String {
     let Some(p) = &x.pr else {
-        return x.pr_error.clone().unwrap_or_else(|| "PR 없음".into());
+        return x.pr_error.clone().unwrap_or_else(|| t!("PR 없음").into());
     };
     let state = match p.state.as_str() {
-        "OPEN" => "열림",
-        "MERGED" => "병합됨",
-        _ => "닫힘",
+        "OPEN" => t!("열림"),
+        "MERGED" => t!("병합됨"),
+        _ => t!("닫힘"),
     };
     let mut t = format!("PR #{} {state}", p.number);
     if !p.failed.is_empty() {
-        t += &format!(" · CI 실패 {}", p.failed.len());
+        t += &tr!(" · CI 실패 {0}", p.failed.len());
     }
     if p.running > 0 {
-        t += &format!(" · CI 진행 {}", p.running);
+        t += &tr!(" · CI 진행 {0}", p.running);
     }
     if p.conflict {
-        t += " · 충돌";
+        t += t!(" · 충돌");
     }
-    t + &format!(" · 댓글 {}", p.comments)
+    t + &tr!(" · 댓글 {0}", p.comments)
 }

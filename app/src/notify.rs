@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use minnow::{t, tr};
 use minnow::proto::{AgentInfo, Message, Space, Status, Tab};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -115,9 +116,9 @@ impl Watcher {
             let old = new.as_ref().is_some_and(|m| m.id <= self.last);
             self.last = new.as_ref().map_or(self.last, |m| m.id.max(self.last));
             let from = new.map(|m| (agents.iter().find(|a| a.id == m.from).map_or(m.from.clone(), |a| a.shown_name().to_string()), m.body));
-            let (who, body) = from.unwrap_or_else(|| ("minnow".into(), "받은 메시지를 확인하세요".into()));
+            let (who, body) = from.unwrap_or_else(|| ("minnow".into(), t!("받은 메시지를 확인하세요").into()));
             if !old {
-                acts.push(Act::Show(Note { tag: INBOX.into(), title: cut(&format!("{who} - 새 메시지"), 80), body: cut(&plain(&body), 180) }));
+                acts.push(Act::Show(Note { tag: INBOX.into(), title: cut(&tr!("{0} - 새 메시지", who), 80), body: cut(&plain(&body), 180) }));
             }
         } else if inbox == 0 && self.inbox > 0 {
             acts.push(Act::Clear(INBOX.into()));
@@ -149,10 +150,10 @@ fn describe(a: &AgentInfo, spaces: &[Space]) -> Note {
     };
     let stopped = a.status == Status::Idle && a.note.is_some();
     let what = match a.status {
-        Status::NeedsApproval => "확인 필요",
-        Status::Failed => "실패",
-        _ if stopped => "멈춤",
-        _ => "작업 완료",
+        Status::NeedsApproval => t!("확인 필요"),
+        Status::Failed => t!("실패"),
+        _ if stopped => t!("멈춤"),
+        _ => t!("작업 완료"),
     };
     let more = if a.status == Status::NeedsApproval { None } else { a.note.as_ref().or(a.last_message.as_ref()) };
     let body = match more.map(|m| plain(m)).filter(|m| !m.is_empty()) {
@@ -197,7 +198,7 @@ pub fn run(acts: Vec<Act>, sound: bool) {
         match act {
             Act::Show(n) => {
                 if let Err(e) = native::show(&n, sound) {
-                    eprintln!("알림 실패: {e:#}");
+                    eprintln!("{}", tr!("알림 실패: {0}", format!("{:#}", e)));
                 }
             }
             Act::Clear(tag) => native::clear(&tag),
@@ -208,7 +209,7 @@ pub fn run(acts: Vec<Act>, sound: bool) {
 /// 시험 알림. 못 띄우는 까닭을 돌려준다.
 pub fn test(sound: bool) -> anyhow::Result<()> {
     native::ready()?;
-    native::show(&Note { tag: "test".into(), title: "minnow 알림이 켜졌습니다".into(), body: "Claude가 확인을 기다리거나 일을 마치면 이렇게 알려 드립니다.".into() }, sound)
+    native::show(&Note { tag: "test".into(), title: t!("minnow 알림이 켜졌습니다").into(), body: t!("Claude가 확인을 기다리거나 일을 마치면 이렇게 알려 드립니다.").into() }, sound)
 }
 
 /// 알림을 눌렀다. 어느 스레드에서든 불린다.
@@ -230,6 +231,7 @@ mod native {
     };
 
     use anyhow::{Context, Result, bail};
+    use minnow::t;
     use windows::{
         Data::Xml::Dom::XmlDocument,
         Foundation::TypedEventHandler,
@@ -271,14 +273,14 @@ mod native {
         // 한 번도 알림을 띄우지 않은 앱은 설정을 물을 수 없다고 답하기도 한다. 그때는 띄워 본다.
         match ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(ID))?.Setting() {
             Ok(NotificationSetting::Enabled) | Err(_) => Ok(()),
-            Ok(_) => bail!("Windows 설정에서 알림이 꺼져 있습니다. 설정 > 시스템 > 알림에서 minnow를 켜 주세요."),
+            Ok(_) => bail!("{}", t!("Windows 설정에서 알림이 꺼져 있습니다. 설정 > 시스템 > 알림에서 minnow를 켜 주세요.")),
         }
     }
 
     pub fn show(n: &Note, sound: bool) -> Result<()> {
         register();
         let doc = XmlDocument::new()?;
-        doc.LoadXml(&HSTRING::from(xml(n, sound))).context("알림 내용을 만들지 못함")?;
+        doc.LoadXml(&HSTRING::from(xml(n, sound))).context(t!("알림 내용을 만들지 못함"))?;
         let toast = ToastNotification::CreateToastNotification(&doc)?;
         toast.SetTag(&HSTRING::from(&n.tag))?;
         toast.SetGroup(&HSTRING::from("minnow"))?;
@@ -317,6 +319,7 @@ mod native {
     use std::sync::Mutex;
 
     use anyhow::{Result, bail};
+    use minnow::t;
     use block2::{DynBlock, RcBlock};
     use objc2::{
         AnyThread, define_class, msg_send,
@@ -377,18 +380,18 @@ mod native {
 
     pub fn ready() -> Result<()> {
         if center().is_none() {
-            bail!("Mac에서는 minnow.app으로 열어야 알림이 나옵니다. scripts/bundle-mac.sh로 만드세요.");
+            bail!("{}", t!("Mac에서는 minnow.app으로 열어야 알림이 나옵니다. scripts/bundle-mac.sh로 만드세요."));
         }
         allow();
         for _ in 0..600 {
             match *ALLOWED.lock().unwrap_or_else(|e| e.into_inner()) {
                 Some(true) => return Ok(()),
-                Some(false) => bail!("macOS가 알림을 막고 있습니다. 시스템 설정 > 알림에서 minnow를 허용해 주세요."),
+                Some(false) => bail!("{}", t!("macOS가 알림을 막고 있습니다. 시스템 설정 > 알림에서 minnow를 허용해 주세요.")),
                 None => {}
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        bail!("알림 권한에 아직 답하지 않았습니다.")
+        bail!("{}", t!("알림 권한에 아직 답하지 않았습니다."))
     }
 
     pub fn show(n: &Note, sound: bool) -> Result<()> {
@@ -422,7 +425,7 @@ mod native {
     pub fn init() {}
     pub fn allow() {}
     pub fn ready() -> anyhow::Result<()> {
-        anyhow::bail!("이 OS에서는 알림을 지원하지 않습니다.")
+        anyhow::bail!("{}", t!("이 OS에서는 알림을 지원하지 않습니다."))
     }
     pub fn show(_: &super::Note, _: bool) -> anyhow::Result<()> {
         Ok(())

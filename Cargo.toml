@@ -1,6 +1,6 @@
 [package]
 name = "minnow"
-version = "0.8.2"
+version = "0.9.0"
 edition = "2024"
 publish = false
 description = "Claude Code 여러 개를 데몬에서 돌리는 가벼운 작업 환경"
@@ -21,6 +21,7 @@ interprocess = "2.4"
 portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
+sys-locale = "0.3"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 zip = { version = "9.1", default-features = false, features = ["deflate"] }
 

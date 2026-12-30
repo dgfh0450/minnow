@@ -7,11 +7,11 @@ function loadMonaco() {
     const base = new URL('vendor/monaco/', location.href).href;
     const script = document.createElement('script');
     script.src = `${base}vs/loader.js`;
-    script.onerror = () => { monacoReady = null; bad('편집기를 불러오지 못함'); };
+    script.onerror = () => { monacoReady = null; bad(tr('편집기를 불러오지 못함')); };
     script.onload = () => {
       window.define.amd = null; // 나중에 불러오는 미리보기 라이브러리가 AMD 모듈로 등록되어 사라지지 않게 한다.
-      window.require.config({ paths: { vs: `${base}vs` }, 'vs/nls': { availableLanguages: { '*': 'ko' } } });
-      window.require(['vs/editor/editor.main'], () => { setupMonaco(base); done(); }, e => { monacoReady = null; bad(`편집기를 불러오지 못함: ${e}`); });
+      window.require.config({ paths: { vs: `${base}vs` }, ...(LANG === 'ko' && { 'vs/nls': { availableLanguages: { '*': 'ko' } } }) });
+      window.require(['vs/editor/editor.main'], () => { setupMonaco(base); done(); }, e => { monacoReady = null; bad(tr`편집기를 불러오지 못함: ${e}`); });
     };
     document.head.append(script);
   });

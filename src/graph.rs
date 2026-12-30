@@ -94,7 +94,7 @@ pub fn log(cwd: &Path, pick: &Pick, skip: usize, limit: usize, known: Option<&st
         Pick::Tips(ids) => ids.clone(),
     };
     if !tips.iter().all(|t| is_id(t)) {
-        bail!("잘못된 커밋");
+        bail!("{}", t!("잘못된 커밋"));
     }
     let mut seen = std::collections::HashSet::new();
     tips.retain(|t| seen.insert(t.clone()));
@@ -146,7 +146,7 @@ pub struct Detail {
 /// 첫 부모. 첫 커밋이면 빈 트리와 비교한다.
 fn base(cwd: &Path, id: &str) -> Result<String> {
     if !is_id(id) {
-        bail!("잘못된 커밋");
+        bail!("{}", t!("잘못된 커밋"));
     }
     let parent = git(cwd, &["rev-parse", "--verify", "--quiet", &format!("{id}^1")]);
     Ok(parent.or_else(|_| git_fed(cwd, &["hash-object", "-t", "tree", "--stdin"], None))?.trim().to_string())
@@ -162,9 +162,9 @@ pub fn diff(cwd: &Path, id: &str) -> Result<Vec<DiffLine>> {
     let base = base(cwd, id)?;
     let root = git(cwd, &["rev-parse", "--show-toplevel"])?;
     let text = git(Path::new(root.trim()), &["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", &base, id])
-        .context("변경 내용을 읽지 못함")?;
+        .context(t!("변경 내용을 읽지 못함"))?;
     if text.len() > MAX_DIFF {
-        bail!("변경이 너무 커서 보여 주지 않음 ({}MB)", text.len() / 1024 / 1024);
+        bail!("{}", tr!("변경이 너무 커서 보여 주지 않음 ({0}MB)", text.len() / 1024 / 1024));
     }
     Ok(parse_diff(&text))
 }

@@ -1,5 +1,7 @@
 # 앱 아이콘
 
+한국어 | [English](README.en.md)
+
 | 항목 | 내용 |
 |---|---|
 | 원본 | `icon.svg` (받은 파일 이름 `gemini-svg.svg`) |

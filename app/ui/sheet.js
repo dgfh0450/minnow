@@ -26,15 +26,15 @@ function parseCsv(text, tab) {
 
 const csvView = d => gridView(d, parseCsv(docText(d), /\.tsv$/i.test(d.path)));
 function sheetView(d) {
-  const box = h('div.md-shell', {}, notice('로드 중...'));
+  const box = h('div.md-shell', {}, notice(tr('로드 중...')));
   const open = at => invoke('read_sheet', { path: d.path, at }).then(s => {
     d.sheetAt = s.at;
     if (everywhere(d)) storeShared();
-    const tabs = h('div.sheet-tabs', { role: 'tablist' }, s.names.map((n, i) => h(`button.seg${i === s.at ? '.on' : ''}${n.hidden ? '.dim' : ''}`, { role: 'tab', 'aria-selected': String(i === s.at), title: n.hidden ? '숨긴 시트' : n.name,
+    const tabs = h('div.sheet-tabs', { role: 'tablist' }, s.names.map((n, i) => h(`button.seg${i === s.at ? '.on' : ''}${n.hidden ? '.dim' : ''}`, { role: 'tab', 'aria-selected': String(i === s.at), title: n.hidden ? tr('숨긴 시트') : n.name,
       onclick: () => { d.grid = null; open(i); } }, n.name)));
     box.replaceChildren(h('div.sheet', {}, gridView(d, s), tabs));
     tabs.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, e => box.replaceChildren(notice('스프레드시트를 열지 못했습니다', String(e), outsideButton(d))));
+  }, e => box.replaceChildren(notice(tr('스프레드시트를 열지 못했습니다'), String(e), outsideButton(d))));
   open(d.sheetAt ?? null);
   return box;
 }
@@ -60,7 +60,7 @@ function gridView(d, { rows, cut }) {
     const q = keep.q.trim().toLowerCase();
     shown = rows.flatMap((r, i) => (!q || r.some(t => t.toLowerCase().includes(q)) ? [i] : []));
     body.style.height = `${shown.length * GRID_ROW}px`;
-    count.textContent = q ? `${shown.length.toLocaleString()} / ${rows.length.toLocaleString()}행` : `${rows.length.toLocaleString()}행 · ${cols}열`;
+    count.textContent = q ? tr`${shown.length.toLocaleString()} / ${rows.length.toLocaleString()}행` : tr`${rows.length.toLocaleString()}행 · ${cols}열`;
     draw();
   };
   box.addEventListener('scroll', () => { keep.top = box.scrollTop; keep.left = box.scrollLeft; draw(); });
@@ -77,11 +77,11 @@ function gridView(d, { rows, cut }) {
     if (x < box.scrollLeft) box.scrollLeft = x; else if (x + widths[c] + head > box.scrollLeft + box.clientWidth) box.scrollLeft = x + widths[c] + head - box.clientWidth;
     draw();
   });
-  const find = h('input', { placeholder: '행 필터', value: keep.q, spellcheck: false, 'aria-label': '행 필터', oninput: () => { keep.q = find.value; box.scrollTop = 0; filter(); } });
+  const find = h('input', { placeholder: tr('행 필터'), value: keep.q, spellcheck: false, 'aria-label': tr('행 필터'), oninput: () => { keep.q = find.value; box.scrollTop = 0; filter(); } });
   pick(keep.at);
   filter();
   new ResizeObserver(draw).observe(box);
   requestAnimationFrame(() => { box.scrollTop = keep.top; box.scrollLeft = keep.left; draw(); });
   return h('div.grid-view', {}, h('div.grid-bar', {}, name, value, count, find),
-    cut && h('p.grid-note', {}, `너무 커서 앞부분만 보여 줍니다 (최대 ${GRID_MAX.toLocaleString()}행).`), rows.length ? box : notice('비어 있습니다'));
+    cut && h('p.grid-note', {}, tr`너무 커서 앞부분만 보여 줍니다 (최대 ${GRID_MAX.toLocaleString()}행).`), rows.length ? box : notice(tr('비어 있습니다')));
 }

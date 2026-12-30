@@ -120,9 +120,9 @@ pub fn grep(root: &Path, find: &Find) -> Result<Found> {
             let _ = old.kill();
             let _ = old.wait();
         }
-        let mut child = cmd.spawn().context("git을 실행하지 못함")?;
+        let mut child = cmd.spawn().context(t!("git을 실행하지 못함"))?;
         slot.0 += 1;
-        let pipes = (slot.0, child.stdout.take().context("출력 없음")?, child.stderr.take().context("출력 없음")?);
+        let pipes = (slot.0, child.stdout.take().context(t!("출력 없음"))?, child.stderr.take().context(t!("출력 없음"))?);
         slot.1 = Some(child);
         pipes
     };
@@ -141,7 +141,7 @@ pub fn grep(root: &Path, find: &Find) -> Result<Found> {
     }
     let mut slot = GREP.lock().unwrap_or_else(|e| e.into_inner());
     if slot.0 != mine {
-        bail!("취소됨");
+        bail!("{}", t!("취소됨"));
     }
     let code = slot.1.take().map(|mut c| {
         if found.more {
@@ -179,7 +179,7 @@ fn check_name(name: &str) -> Result<()> {
         || name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\'))
         || (cfg!(windows) && (name.contains(['<', '>', ':', '"', '|', '?', '*']) || name.ends_with(['.', ' '])));
     if bad {
-        bail!("쓸 수 없는 이름: {name}");
+        bail!("{}", tr!("쓸 수 없는 이름: {0}", name));
     }
     Ok(())
 }
@@ -187,12 +187,12 @@ fn check_name(name: &str) -> Result<()> {
 /// 고칠 대상이 worktree 안에 있는지 본다. 바깥을 가리키는 링크를 거친 경로와 `.git`도 막는다.
 fn check_inside(root: &Path, path: &Path) -> Result<()> {
     let up = path.components().any(|c| matches!(c, Component::ParentDir));
-    let parent = path.parent().context("잘못된 경로")?.canonicalize().context("폴더가 없음")?;
+    let parent = path.parent().context(t!("잘못된 경로"))?.canonicalize().context(t!("폴더가 없음"))?;
     let top = root.canonicalize()?;
-    let rest = parent.strip_prefix(&top).ok().filter(|_| !up).context("이 워크스페이스 밖의 파일은 고치지 않음")?;
-    let name = path.file_name().context("잘못된 경로")?;
+    let rest = parent.strip_prefix(&top).ok().filter(|_| !up).context(t!("이 워크스페이스 밖의 파일은 고치지 않음"))?;
+    let name = path.file_name().context(t!("잘못된 경로"))?;
     if rest.iter().chain([name]).any(|p| p.eq_ignore_ascii_case(".git")) {
-        bail!(".git 안은 고치지 않음");
+        bail!("{}", t!(".git 안은 고치지 않음"));
     }
     Ok(())
 }
@@ -206,7 +206,7 @@ pub fn create(root: &Path, dir: &Path, name: &str, folder: bool) -> Result<PathB
         at.push(p);
         check_inside(root, &at)?;
         if !at.is_dir() {
-            fs::create_dir(&at).context("폴더를 만들지 못함")?;
+            fs::create_dir(&at).context(t!("폴더를 만들지 못함"))?;
         }
     }
     at.push(parts[parts.len() - 1]);
@@ -219,9 +219,9 @@ pub fn create(root: &Path, dir: &Path, name: &str, folder: bool) -> Result<PathB
 fn taken(e: std::io::Error, path: &Path) -> anyhow::Error {
     if e.kind() == std::io::ErrorKind::AlreadyExists {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        return anyhow::anyhow!("같은 이름이 이미 있습니다: {name}");
+        return anyhow::anyhow!("{}", tr!("같은 이름이 이미 있습니다: {0}", name));
     }
-    anyhow::Error::new(e).context("만들지 못함")
+    anyhow::Error::new(e).context(t!("만들지 못함"))
 }
 
 pub fn rename(root: &Path, from: &Path, name: &str) -> Result<PathBuf> {
@@ -235,7 +235,7 @@ pub fn rename(root: &Path, from: &Path, name: &str) -> Result<PathBuf> {
     if to.symlink_metadata().is_ok() && !same {
         return Err(taken(std::io::ErrorKind::AlreadyExists.into(), &to));
     }
-    fs::rename(from, &to).context("이름을 바꾸지 못함. 다른 프로그램이 쓰고 있을 수 있습니다")?;
+    fs::rename(from, &to).context(t!("이름을 바꾸지 못함. 다른 프로그램이 쓰고 있을 수 있습니다"))?;
     Ok(to)
 }
 
@@ -243,16 +243,16 @@ pub fn duplicate(root: &Path, path: &Path) -> Result<PathBuf> {
     check_inside(root, path)?;
     let meta = path.symlink_metadata()?;
     if meta.is_symlink() {
-        bail!("링크는 복제하지 않음");
+        bail!("{}", t!("링크는 복제하지 않음"));
     }
     let (stem, ext) = match (path.file_stem(), path.extension()) {
         (Some(s), Some(e)) if meta.is_file() => (s.to_string_lossy(), format!(".{}", e.to_string_lossy())),
-        _ => (path.file_name().context("잘못된 경로")?.to_string_lossy(), String::new()),
+        _ => (path.file_name().context(t!("잘못된 경로"))?.to_string_lossy(), String::new()),
     };
     let to = (1..1000)
-        .map(|n| path.with_file_name(format!("{stem} 복사본{}{ext}", if n == 1 { String::new() } else { format!(" {n}") })))
+        .map(|n| path.with_file_name(tr!("{0} 복사본{1}{2}", stem, if n == 1 { String::new() } else { format!(" {n}") }, ext)))
         .find(|p| p.symlink_metadata().is_err())
-        .context("쓸 수 있는 이름이 없음")?;
+        .context(t!("쓸 수 있는 이름이 없음"))?;
     copy(path, &to)?;
     Ok(to)
 }
@@ -260,7 +260,7 @@ pub fn duplicate(root: &Path, path: &Path) -> Result<PathBuf> {
 /// 링크는 따라가지 않고 건너뛴다.
 fn copy(from: &Path, to: &Path) -> Result<()> {
     if !from.is_dir() {
-        fs::copy(from, to).context("복제하지 못함")?;
+        fs::copy(from, to).context(t!("복제하지 못함"))?;
         return Ok(());
     }
     fs::create_dir(to)?;
@@ -276,15 +276,15 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
 /// 휴지통으로 보낸다. `forever`면 바로 지우며, 부르기 전에 확인받는다.
 pub fn remove(root: &Path, path: &Path, forever: bool) -> Result<()> {
     check_inside(root, path)?;
-    let meta = path.symlink_metadata().context("파일이 없음")?;
+    let meta = path.symlink_metadata().context(t!("파일이 없음"))?;
     if path.canonicalize().ok() == root.canonicalize().ok() {
-        bail!("워크스페이스 폴더는 여기서 지우지 않음");
+        bail!("{}", t!("워크스페이스 폴더는 여기서 지우지 않음"));
     }
     if !forever {
         return platform::trash(path);
     }
     if meta.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path).or_else(|_| fs::remove_dir(path)) }
-        .context("지우지 못함")
+        .context(t!("지우지 못함"))
 }
 
 /// 터미널에 나온 글이 가리키는 파일. 다른 컴퓨터의 경로는 보지도 않는다.

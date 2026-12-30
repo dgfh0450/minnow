@@ -1,0 +1,13 @@
+{
+ "DirText": {"ko": "minnow를 다음 폴더에 설치합니다. minnow가 켜져 있어도 그대로 설치할 수 있고, 실행 중인 Claude는 끝나지 않습니다.", "en": "minnow will be installed in the folder below. You can install it while minnow is open, and running Claude sessions won't end."},
+ "FinishTitle": {"ko": "설치를 마쳤습니다", "en": "Setup is complete"},
+ "FinishText": {"ko": "시작 메뉴에서 minnow를 열 수 있습니다.\n\n이미 쓰고 있었다면 창을 닫았다가 다시 열고, 아래쪽의 \"다시 켜기\"를 눌러 주세요.", "en": "You can open minnow from the Start menu.\n\nIf you were already using it, close the window, open it again, and choose \"Restart\" at the bottom."},
+ "DesktopLink": {"ko": "바탕 화면에 바로 가기 만들기", "en": "Create a desktop shortcut"},
+ "NeedWindows": {"ko": "64비트 Windows 10 이상이 필요합니다.", "en": "minnow needs 64-bit Windows 10 or later."},
+ "NeedWebView": {"ko": "minnow를 켜려면 Microsoft WebView2가 필요합니다. 내려받는 페이지를 열까요?", "en": "minnow needs Microsoft WebView2 to run. Open the download page?"},
+ "WindowOpen": {"ko": "minnow 창이 열려 있습니다. 창을 닫고 다시 시도하세요.", "en": "A minnow window is open. Close it and try again."},
+ "KeptWindow": {"ko": "minnow 창이 열려 있어 제거하지 않았습니다.", "en": "minnow wasn't removed because its window is open."},
+ "StopDaemon": {"ko": "뒤에서 돌고 있는 minnow를 끝냅니다. 실행 중인 Claude와 터미널도 함께 끝납니다. 대화는 Claude Code에 남습니다.", "en": "This stops minnow running in the background. Running Claude sessions and terminals will end too. Conversations stay in Claude Code."},
+ "KeptRunning": {"ko": "minnow가 실행 중이라 제거하지 않았습니다.", "en": "minnow wasn't removed because it is running."},
+ "KeptStuck": {"ko": "minnow를 끝내지 못해 제거하지 않았습니다.", "en": "minnow wasn't removed because it couldn't be stopped."}
+}

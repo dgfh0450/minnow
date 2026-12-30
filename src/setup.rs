@@ -33,9 +33,9 @@ pub fn command(home: &Path, id: &str, script: &str) -> Result<CommandBuilder> {
         c.args(["/D", "/C", "%MINNOW_SETUP%"]);
         c.env("MINNOW_SETUP", format!("\"{}\"", run.display()));
         c.env("MINNOW_SETUP_BODY", format!("\"{}\"", file.display()));
-        c.env("MINNOW_SETUP_STOP", "셋업 스크립트가 멈춘 줄:");
+        c.env("MINNOW_SETUP_STOP", t!("셋업 스크립트가 멈춘 줄:"));
         if checked {
-            c.env("MINNOW_SETUP_CUT", "셋업 스크립트가 끝까지 실행되지 않았습니다. if나 for 안의 .cmd 프로그램 앞에 call을 붙여 주세요.");
+            c.env("MINNOW_SETUP_CUT", t!("셋업 스크립트가 끝까지 실행되지 않았습니다. if나 for 안의 .cmd 프로그램 앞에 call을 붙여 주세요."));
         }
         Ok(c)
     }
@@ -91,7 +91,7 @@ fn git_bash() -> Result<std::path::PathBuf> {
         .ancestors()
         .map(|d| d.join("bin/bash.exe"))
         .find(|p| p.is_file() && p.with_file_name("sh.exe").is_file())
-        .context("Git Bash를 찾지 못함. #! 줄을 지우고 cmd 문법으로 적거나 Git for Windows를 설치하세요")
+        .context(t!("Git Bash를 찾지 못함. #! 줄을 지우고 cmd 문법으로 적거나 Git for Windows를 설치하세요"))
 }
 
 /// cmd 배치 파일과, 끝까지 돌았는지 확인할 수 있는지. 줄마다 실패를 확인하고,

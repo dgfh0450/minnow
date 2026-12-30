@@ -31,7 +31,7 @@ pub struct Scan {
 
 pub fn scan(path: &Path) -> Result<Scan> {
     if !path.is_dir() {
-        bail!("폴더를 찾을 수 없음: {}", path.display());
+        bail!("{}", tr!("폴더를 찾을 수 없음: {0}", path.display()));
     }
     let path = std::path::absolute(path)?;
     match git::main_root(&path) {
@@ -71,20 +71,20 @@ fn find(dir: &Path, depth: usize, start: Instant, out: &mut Vec<PathBuf>) {
 pub fn clone(url: &str, parent: &Path, name: &str, stop: &AtomicBool, mut say: impl FnMut(&str)) -> Result<PathBuf> {
     let url = url.trim();
     if url.is_empty() || url.starts_with('-') {
-        bail!("Git 주소를 확인하세요");
+        bail!("{}", t!("Git 주소를 확인하세요"));
     }
     if !parent.is_absolute() || !parent.is_dir() {
-        bail!("복제할 상위 폴더를 찾을 수 없음: {}", parent.display());
+        bail!("{}", tr!("복제할 상위 폴더를 찾을 수 없음: {0}", parent.display()));
     }
     let mut parts = Path::new(name).components();
     if name.starts_with('-') || !matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None)) {
-        bail!("폴더 이름으로 쓸 수 없음: {name}");
+        bail!("{}", tr!("폴더 이름으로 쓸 수 없음: {0}", name));
     }
     let to = parent.join(name);
     // 이 뒤로는 우리가 만든 폴더라서 실패했을 때 지워도 된다.
     fs::create_dir(&to).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => anyhow::anyhow!("이 폴더에 \"{name}\"이(가) 이미 있습니다. 다른 폴더 이름을 쓰세요."),
-        _ => anyhow::Error::new(e).context("폴더를 만들지 못함"),
+        std::io::ErrorKind::AlreadyExists => anyhow::anyhow!("{}", tr!("이 폴더에 \"{0}\"이(가) 이미 있습니다. 다른 폴더 이름을 쓰세요.", name)),
+        _ => anyhow::Error::new(e).context(t!("폴더를 만들지 못함")),
     })?;
     let done = run(url, &to, stop, &mut say);
     if done.is_err() {
@@ -103,10 +103,10 @@ fn run(url: &str, to: &Path, stop: &AtomicBool, say: &mut impl FnMut(&str)) -> R
     let mut cmd = Command::new("git");
     cmd.args(["clone", "--progress", "--", url]).arg(to).env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    let mut child = platform::own_group(platform::quiet(&mut cmd)).spawn().context("git을 실행하지 못함")?;
+    let mut child = platform::own_group(platform::quiet(&mut cmd)).spawn().context(t!("git을 실행하지 못함"))?;
     // git은 받는 일을 다른 프로세스에 맡기므로 함께 끝낼 수 있게 묶는다.
     let group = platform::Group::of(&child).inspect_err(|_| drop(child.kill()))?;
-    let mut pipe = child.stderr.take().context("출력을 읽지 못함")?;
+    let mut pipe = child.stderr.take().context(t!("출력을 읽지 못함"))?;
     let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
     thread::spawn(move || {
         let mut buf = [0; 4096];
@@ -121,7 +121,7 @@ fn run(url: &str, to: &Path, stop: &AtomicBool, say: &mut impl FnMut(&str)) -> R
         if stop.load(Ordering::Relaxed) {
             group.kill();
             let _ = child.wait();
-            bail!("취소했습니다");
+            bail!("{}", t!("취소했습니다"));
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(bytes) => {
@@ -147,7 +147,7 @@ fn run(url: &str, to: &Path, stop: &AtomicBool, say: &mut impl FnMut(&str)) -> R
     }
     log.extend(Some(String::from_utf8_lossy(&line).trim().to_string()).filter(|s| !s.is_empty()));
     log.retain(|l| !l.starts_with("Cloning into"));
-    bail!("복제하지 못했습니다\n{}", log[log.len().saturating_sub(6)..].join("\n"))
+    bail!("{}", tr!("복제하지 못했습니다\n{0}", log[log.len().saturating_sub(6)..].join("\n")))
 }
 
 #[cfg(test)]
