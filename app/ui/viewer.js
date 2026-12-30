@@ -79,7 +79,7 @@ let drawings = 0, drawing = Promise.resolve();
 function mermaidUrl(code) {
   const run = async () => {
     await script('vendor/markdown/mermaid.js');
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'dark', darkMode: true, fontFamily: '"Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif' });
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: isLight() ? 'default' : 'dark', darkMode: !isLight(), fontFamily: '"Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif' });
     const { svg } = await mermaid.render(`mermaid-${++drawings}`, code);
     const el = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg'), size = el.viewBox.baseVal;
     el.setAttribute('width', Math.ceil(size.width));

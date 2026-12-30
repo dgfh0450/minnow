@@ -40,6 +40,7 @@ const ICONS = {
   chat: 'M4 5h16v11H11l-4 4v-4H4z', unread: 'M4 5h10M4 5v11h3v4l4-4h9v-5M19 4.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3', layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', left: 'M15 6l-6 6 6 6',
   stop: 'M7 7h10v10H7z', coffee: 'M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3', plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4', chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
   'folder-plus': 'M3 6h6l2 2h10v11H3zM12 11v5M9.500 13.500h5',
+  broom: 'M14 4l-3 8M8 12h7l2 8H5zM9 16v4M13 16v4',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   min: 'M5 12h14', max: 'M6 6h12v12H6z', fold: 'M6 9l6 6 6-6',
 };
@@ -136,9 +137,26 @@ function connect() {
     snapshot(s);
   };
   [focused, sized] = [null, '']; // 새로 뜬 데몬은 볼 탭과 크기를 모른다.
+  tellTheme();
   invoke('watch', { out });
   layout();
 }
+
+/** 데몬의 터미널에 밝기를 알린다. Claude의 테마가 auto면 실행 중에도 따라 바뀐다. 옛 데몬은 모르는 요청이라 무시한다. */
+const tellTheme = () => send('theme', { light: isLight() }).catch(() => {});
+function applyTheme() {
+  paintTheme();
+  TC = isLight() ? LIGHT_TERM : DARK_TERM;
+  main.redraw();
+  aux.redraw();
+  Editor.theme();
+  win.setBackgroundColor(isLight() ? '#f5f5f5' : '#2a2a2a').catch(() => {});
+  drawn.delete($('doc')); // 미리보기의 Mermaid 그림도 새 색으로 그린다.
+  refresh();
+  tellTheme();
+}
+osLight.addEventListener('change', () => { if (pickedTheme() === 'system') applyTheme(); });
+if (isLight()) win.setBackgroundColor('#f5f5f5').catch(() => {});
 
 // 데스크톱 알림. 무엇을 언제 알릴지는 app/src/notify.rs가 정한다.
 const NOTIFY = { on: true, ask: true, done: true, sound: true };
@@ -347,6 +365,7 @@ function refresh() {
   app.classList.toggle('no-side', !st.sideOpen);
   app.classList.toggle('no-panel', !st.panelOpen);
   const set = st.board === 'settings';
+  if (st.board !== 'cleanup') leaveCleanup();
   $('settings').hidden = !set;
   for (const el of app.children) if (el.id !== 'settings' && el.id !== 'window-buttons') el.inert = set;
   drawChrome();
@@ -371,7 +390,7 @@ function drawChrome() {
     if (news) bell.append(h('span.news'));
     return [
       iconButton('list', '워크스페이스', () => showSide('spaces'), at('spaces')),
-      iconButton('board', `대시보드 (${keyName('O')})`, toggleBoard, st.board === 'board' ? '.on' : ''),
+      iconButton('board', `대시보드 (${keyName('O')})`, toggleBoard, st.board === 'board' || st.board === 'cleanup' ? '.on' : ''),
       iconButton('tasks', `작업: GitHub 이슈와 PR (${keyName('G')})`, toggleTasks, st.board === 'tasks' ? '.on' : ''), bell,
       h('span.gap'), iconButton('help', '단축키', help), iconButton('gear', `설정 (${MAC ? '⌘,' : 'Ctrl+,'})`, settings),
     ];
@@ -391,7 +410,7 @@ function drawTabs() {
   const docs = docsOf(st.space).map(d => ({ id: d.id, kind: d.kind, title: d.title, path: d.path, pinned: d.pinned, dirty: d.kind === 'file' && unsaved(d) }));
   const list = tabsOf(st.space).map(a => ({ id: a.id, name: nameOf(a), title: a.title, named: a.named, tab: a.tab, status: a.status, queued: a.queued }));
   part($('tabs'), [list, docs, chosen, st.board, !!st.space], () => {
-    if (st.board) return [h('div.tab.on', {}, h('span.title', {}, st.board === 'tasks' ? '작업' : '대시보드'), iconButton('x', '닫기', () => showPage(st.board), '.small'))];
+    if (st.board) return [h('div.tab.on', {}, h('span.title', {}, { tasks: '작업', cleanup: 'worktree 정리' }[st.board] || '대시보드'), iconButton('x', '닫기', () => showPage(st.board), '.small'))];
     if (!st.space) return [];
     const middle = go => ({ onauxclick: e => { if (e.button === 1) go(); } });
     return [
@@ -450,12 +469,12 @@ function drawCenter() {
   if (showsDoc()) drawDoc(doc());
 }
 
-function drawPage() { if (st.board === 'settings') part($('doc'), ['settings'], () => []); else if (st.board === 'tasks') drawTasks(); else if (st.board) drawBoard(); }
+function drawPage() { if (st.board === 'settings') part($('doc'), ['settings'], () => []); else if (st.board === 'tasks') drawTasks(); else if (st.board === 'cleanup') drawCleanup(); else if (st.board) drawBoard(); }
 function drawBoard() {
   const list = st.spaces.map(x => ({ id: x.id, title: x.title, project: project(x), branch: x.branch, memo: x.memo, path: x.path, pr: prLine(x),
     agents: st.agents.filter(a => a.space === x.id).map(a => ({ id: a.id, name: a.tab === 'aux' ? '보조 터미널' : nameOf(a), tab: a.tab, status: a.status,
       when: ago(a.since), said: a.note || a.last_message })) }));
-  part($('doc'), ['board', list], () => [h('div.scroll', {}, h('div.board', {}, list.map(x =>
+  part($('doc'), ['board', list], () => [h('div.scroll', {}, h('div.board-head', {}, h('h2', {}, '대시보드'), h('span.fill'), h('button.seg', { onclick: openCleanup }, icon('broom'), 'worktree 정리')), h('div.board', {}, list.map(x =>
     h('button.tile', { onclick: () => selectSpace(x.id) }, h('h3', {}, x.title),
       h('small', {}, [x.project, x.branch].filter(Boolean).join(' · ')), h('small', {}, x.path), x.pr && h('small', {}, x.pr),
       x.memo && h('small', { style: 'color:var(--info)' }, x.memo),

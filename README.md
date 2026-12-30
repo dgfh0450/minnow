@@ -63,6 +63,10 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 설정의 "편집기"에서 "저장할 때 자동 정리"를 켜면(기본 꺼짐) 저장하기 전에 `.rs`는 `rustfmt`, 나머지는 그 프로젝트의 `node_modules`에 설치된 Prettier로 정리한다(`node` 필요). 도구가 없으면 그대로 저장하고, 실패하면 알린 뒤 그대로 저장한다.
 연 파일이 디스크에서 바뀌면 새 내용으로 바꾸고, 저장하지 않은 내용이 있으면 바꾸지 않고 알린다.
 
+테마는 설정의 "모양"에서 시스템, 다크, 라이트 중에 고른다. 터미널 안의 프로그램에도 알리므로 Claude Code의 테마가 `auto`면 함께 바뀐다.
+
+"worktree 정리"는 대시보드와 워크스페이스 옵션에서 연다. 병합됐거나 오래 안 쓴 worktree를 용량과 함께 보고 골라서 지운다. 잃는 것이 있으면 따로 묻고, `gh`는 부르지 않는다.
+
 ## 명령
 
 | 명령 | 하는 일 |
@@ -75,6 +79,7 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 | `minnow worker-start [-w] "작업"` | 작업을 맡기고 완료 보고를 받음 |
 | `minnow ask` / `reply <번호>` / `worker-done` | worker의 질문 / 답 / 보고 |
 | `minnow inbox` | 나에게 온 질문, 보고, 알림 |
+| `minnow recover` | 데몬이 꺼질 때 열려 있던 Claude를 모두 이어서 연다 |
 | `minnow resume` / `worker-stop` / `rm` / `sleep` | 이어 열기 / 중지 / 목록에서 삭제 / 재우기 |
 | `minnow worktree ls` / `memo` / `rename` / `rm` | worktree 목록 / 메모 / 표시 이름 / 삭제 |
 | `minnow project [--worktrees 폴더] [--setup 명령] [--copy .env] [--install on\|off]` | 저장소별 설정 |
@@ -103,6 +108,7 @@ Git 그래프(`Y`, worktree 카드의 그래프 버튼, 또는 "변경" 패널�
 | `image-mb` | 10 | 에이전트마다 보관할 이미지. 0이면 끔 |
 | `scrollback-mb` | 2 | 터미널마다 보관할 지난 출력(1~100). 새로 여는 탭부터 |
 | `keep-awake` | off | Claude가 일하는 동안 PC가 잠들지 않게 한다. 화면은 꺼질 수 있다 |
+| `restore-sessions` | off | 데몬이 켜질 때 지난번에 열려 있던 Claude를 이어서 연다. 꺼 두면 왼쪽 목록에서 묻는다 |
 | `mcp` | all | `none` 또는 MCP 설정 파일 경로. `new --mcp`로 에이전트마다 지정 |
 | `plugins` | all | `none` 또는 쉼표로 나눈 이름. `new --plugins`로 에이전트마다 지정 |
 | `shell` | OS 기본값 | 터미널 탭의 셸. Windows PowerShell은 하나에 약 80MB, `cmd`는 약 8MB |

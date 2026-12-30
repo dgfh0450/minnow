@@ -4,17 +4,37 @@ const MAC = navigator.platform.startsWith('Mac');
 const BOLD = 1, DIM = 2, ITALIC = 4, UNDERLINE = 8, INVERSE = 16, STRIKE = 32, HIDDEN = 64;
 const PLACEHOLDER = 0x10eeee;
 const FONT = '"Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "D2Coding", "Malgun Gothic", "Apple SD Gothic Neo", monospace';
-const BG = '#282c34', FG = '#ffffff', SELECT = 'rgba(120,160,220,.38)';
-// Ghostty 기본 팔레트.
-const ANSI = ['#1d1f21', '#cc6666', '#b5bd68', '#f0c674', '#81a2be', '#b294bb', '#8abeb7', '#c5c8c6',
-  '#666666', '#d54e53', '#b9ca4a', '#e7c547', '#7aa6da', '#c397d8', '#70c0b1', '#eaeaea'];
+// 어두운 쪽은 Ghostty 기본 팔레트, 밝은 쪽은 Orca의 밝은 터미널 색이다. 배경과 글자색은 src/term.rs와 같아야 한다.
+const DARK_TERM = { bg: '#282c34', fg: '#ffffff', select: 'rgba(120,160,220,.38)', link: '#7dcfff', now: 'rgba(255,170,40,.75)', found: 'rgba(230,200,80,.32)',
+  ansi: ['#1d1f21', '#cc6666', '#b5bd68', '#f0c674', '#81a2be', '#b294bb', '#8abeb7', '#c5c8c6', '#666666', '#d54e53', '#b9ca4a', '#e7c547', '#7aa6da', '#c397d8', '#70c0b1', '#eaeaea'] };
+const LIGHT_TERM = { bg: '#ffffff', fg: '#2e3434', select: 'rgba(80,140,230,.32)', link: '#0b6fa8', now: 'rgba(255,160,30,.7)', found: 'rgba(255,214,60,.45)', light: true,
+  ansi: ['#2e3436', '#cc0000', '#4e9a06', '#8e7700', '#3465a4', '#75507b', '#05727e', '#6a6a6a', '#555753', '#ef2929', '#1b7a1b', '#6d5a00', '#204a87', '#ad7fa8', '#034b50', '#3d3d3d'] };
+let TC = isLight() ? LIGHT_TERM : DARK_TERM;
+
+// 어두운 배경에 맞춘 글자색은 흰 배경에서 안 보인다. 밝은 테마에서는 배경과 충분히 구별될 때까지 글자색을 옮긴다.
+const CONTRAST = 4.5, readableCache = new Map();
+const rgb = c => (c[0] === '#' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c.match(/\d+/g).map(Number));
+const lum = c => { const [r, g, b] = c.map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+function readable(fg, bg) {
+  const key = `${fg}|${bg}`;
+  let v = readableCache.get(key);
+  if (v) return v;
+  const back = lum(rgb(bg)), from = rgb(fg), to = back > 0.18 ? 0 : 255;
+  const enough = c => { const a = lum(c); return (Math.max(a, back) + 0.05) / (Math.min(a, back) + 0.05) >= CONTRAST; };
+  let c = from;
+  for (let k = 1; k <= 10 && !enough(c); k++) c = from.map(x => Math.round(x + (to - x) * k / 10));
+  v = `rgb(${c})`;
+  if (readableCache.size > 4000) readableCache.clear();
+  readableCache.set(key, v);
+  return v;
+}
 
 // serde의 enum 표기: "None" | {Idx: n} | {Rgb: [r, g, b]}
 function color(c, fallback) {
   if (!c || c === 'None') return fallback;
   if (c.Rgb) return `rgb(${c.Rgb})`;
   const i = c.Idx;
-  if (i < 16) return ANSI[i];
+  if (i < 16) return TC.ansi[i];
   if (i > 231) { const v = 8 + (i - 232) * 10; return `rgb(${v},${v},${v})`; }
   const level = n => (n ? 55 + 40 * n : 0), n = i - 16;
   return `rgb(${level(Math.floor(n / 36))},${level(Math.floor(n / 6) % 6)},${level(n % 6)})`;
@@ -193,7 +213,7 @@ class Term {
 
   redraw() {
     this.rows = [];
-    this.g.fillStyle = BG;
+    this.g.fillStyle = TC.bg;
     this.g.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.draw();
   }
@@ -236,7 +256,7 @@ class Term {
       if (this.rows[y] === key) continue;
       this.rows[y] = key;
       this.line(lines[y] || [], y, cur, focused, span, marks);
-      if (under) { g.fillStyle = '#7dcfff'; const t = Math.max(1, Math.round(this.dpr)); g.fillRect(this.pad + under[0] * this.cw, (y + 1) * this.ch - 2 * t, (under[1] - under[0]) * this.cw, t); }
+      if (under) { g.fillStyle = TC.link; const t = Math.max(1, Math.round(this.dpr)); g.fillRect(this.pad + under[0] * this.cw, (y + 1) * this.ch - 2 * t, (under[1] - under[0]) * this.cw, t); }
       touched = true;
     }
     this.rows.length = lines.length;
@@ -263,7 +283,7 @@ class Term {
 
   line(runs, y, cursor, focused, span, marks) {
     const { g, cw, ch, pad } = this, top = y * ch;
-    g.fillStyle = BG;
+    g.fillStyle = TC.bg;
     g.fillRect(0, top, this.canvas.width, ch);
     const cells = [];
     let x = 0;
@@ -272,24 +292,25 @@ class Term {
       for (const c of r.one ? [r.t] : r.t) { cells.push([x, w, c, r]); x += w; }
     }
     const paint = r => {
-      let fg = color(r.fg, FG), bg = color(r.bg, BG);
-      return r.attr & INVERSE ? [bg, fg] : [fg, bg];
+      let fg = color(r.fg, TC.fg), bg = color(r.bg, TC.bg);
+      if (r.attr & INVERSE) [fg, bg] = [bg, fg];
+      return [TC.light ? readable(fg, bg) : fg, bg];
     };
     // 배경을 먼저 모두 칠해야 옆 칸으로 살짝 넘친 글자가 잘리지 않는다.
     for (const [x, w, , r] of cells) {
       const bg = paint(r)[1];
-      if (bg !== BG) { g.fillStyle = bg; g.fillRect(pad + x * cw, top, w * cw, ch); }
+      if (bg !== TC.bg) { g.fillStyle = bg; g.fillRect(pad + x * cw, top, w * cw, ch); }
     }
-    for (const [a, b, now] of marks || []) { g.fillStyle = now ? 'rgba(255,170,40,.75)' : 'rgba(230,200,80,.32)'; g.fillRect(pad + a * cw, top, (b - a) * cw, ch); }
-    if (span) { g.fillStyle = SELECT; g.fillRect(pad + span[0] * cw, top, (span[1] - span[0]) * cw, ch); }
+    for (const [a, b, now] of marks || []) { g.fillStyle = now ? TC.now : TC.found; g.fillRect(pad + a * cw, top, (b - a) * cw, ch); }
+    if (span) { g.fillStyle = TC.select; g.fillRect(pad + span[0] * cw, top, (span[1] - span[0]) * cw, ch); }
     const under = (cells.find(c => c[0] === cursor)?.[1] || 1) * cw; // 두 칸 글자 위에서는 커서도 두 칸
-    if (cursor >= 0 && focused) { g.fillStyle = FG; g.fillRect(pad + cursor * cw, top, under, ch); }
+    if (cursor >= 0 && focused) { g.fillStyle = TC.fg; g.fillRect(pad + cursor * cw, top, under, ch); }
     g.textBaseline = 'middle';
     const unit = Math.max(1, Math.round(this.dpr));
     for (const [x, w, c, r] of cells) {
       if (c.codePointAt(0) === PLACEHOLDER || r.attr & HIDDEN) continue;
       const left = pad + x * cw;
-      g.fillStyle = cursor === x && focused ? BG : paint(r)[0];
+      g.fillStyle = cursor === x && focused ? TC.bg : paint(r)[0];
       g.globalAlpha = r.attr & DIM ? 0.55 : 1;
       if (c !== ' ' && !drawShape(g, c, left, top, w * cw, ch, unit)) {
         g.font = `${r.attr & ITALIC ? 'italic ' : ''}${r.attr & BOLD ? '700 ' : ''}${this.px}px ${FONT}`;
@@ -304,7 +325,7 @@ class Term {
     }
     g.globalAlpha = 1;
     if (cursor >= 0 && !focused) {
-      g.strokeStyle = FG;
+      g.strokeStyle = TC.fg;
       g.lineWidth = unit;
       g.strokeRect(pad + cursor * cw + unit / 2, top + unit / 2, under - unit, ch - unit);
     }

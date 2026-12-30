@@ -61,6 +61,14 @@ impl Runtime {
             let _ = self.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
         }
     }
+
+    fn set_light(&mut self, light: bool) {
+        match self.term.set_light(light) {
+            Ok(b) if !b.is_empty() => drop(self.out.send(Out::Bytes(b))),
+            Ok(_) => {}
+            Err(e) => eprintln!("테마를 알리지 못함: {e:#}"),
+        }
+    }
 }
 
 struct Agent {
@@ -118,6 +126,8 @@ struct State {
     config: Config,
     builds: usize,
     awake: bool,
+    /// GUI가 밝은 테마인지. 새 터미널에도 알린다.
+    light: bool,
     size: (u16, u16),
     aux_rows: u16,
 }
@@ -685,6 +695,7 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
             attention: false,
             queued: 0,
             resumable: n.resume.is_some(),
+            interrupted: false,
             mcp: n.mcp.clone(),
             plugins: n.plugins.clone(),
             pid: None,
@@ -954,6 +965,7 @@ fn launch(d: &D, id: &str) -> Result<()> {
             return Ok(()); // 그사이 중지됨
         }
         a.run = run;
+        a.info.interrupted = false;
         (a.info.clone(), run, size, config)
     };
     let shell = info.tab != Tab::Claude;
@@ -1035,10 +1047,12 @@ fn launch(d: &D, id: &str) -> Result<()> {
         a.sync_status();
         // 띄우는 사이 화면 크기가 바뀌었을 수 있다.
         let (main, aux) = (s.size, (s.aux_rows, s.size.1));
+        let light = s.light;
         let a = s.find(id)?;
         let size = if a.info.tab == Tab::Aux { aux } else { main };
         if let Some(rt) = &mut a.rt {
             rt.resize(size);
+            rt.set_light(light);
         }
         Ok(false)
     });
@@ -1302,6 +1316,26 @@ fn check_prs(d: &D, root: &Path, manual: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// 데몬이 꺼질 때 열려 있던 Claude를 이어서 연다. 하던 일은 다시 시작하지 않고 입력을 기다린다.
+fn recover(d: &D, open: bool) -> Value {
+    d.update(|s| {
+        let (mut opened, mut missing) = (0, 0);
+        for a in &mut s.agents {
+            if !std::mem::take(&mut a.info.interrupted) || !open || a.info.status != Status::Sleeping {
+                continue;
+            }
+            if !a.info.cwd.is_dir() {
+                missing += 1;
+                continue;
+            }
+            a.info.note = None;
+            a.set_status(Status::Waiting);
+            opened += 1;
+        }
+        json!({ "opened": opened, "missing": missing })
+    })
+}
+
 /// worktree의 에이전트와 터미널을 끝내고 폴더 전체를 지운다.
 fn remove_worktree(d: &D, from: Option<&str>, cwd: &Path, target: &str, force: bool) -> Result<Value> {
     if force && from.is_some() {
@@ -1396,6 +1430,8 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             if !force && !live.is_empty() {
                 bail!("실행 중인 에이전트가 있음: {}. 모두 끝내려면 --force (대화가 있으면 다음에 이어 열 수 있음)", live.join(", "));
             }
+            let cut: Vec<String> =
+                d.lock().agents.iter().filter(|a| a.rt.is_some() && a.info.resumable).map(|a| a.info.id.clone()).collect();
             d.update(|s| {
                 for a in s.agents.iter_mut().filter(|a| a.rt.is_some()) {
                     a.set_status(if a.info.resumable { Status::Sleeping } else { Status::Exited });
@@ -1407,6 +1443,14 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             let d = d.clone();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(200));
+                // 다음 데몬이 이어서 열지 묻는다. 꺼지는 동안 GUI가 먼저 묻지 않게 알리지 않고 저장만 한다.
+                {
+                    let mut s = d.lock();
+                    for a in s.agents.iter_mut().filter(|a| cut.contains(&a.info.id)) {
+                        a.info.interrupted = true;
+                    }
+                    s.touch();
+                }
                 // 그사이 들어온 메시지도 저장하고 끝낸다.
                 let _s = d.save();
                 std::process::exit(0);
@@ -1519,6 +1563,21 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             })?;
             Value::Null
         }
+        Op::Recover { open } => {
+            if from.is_some() {
+                bail!("사용자만 할 수 있음");
+            }
+            recover(d, open)
+        }
+        Op::Theme { light } => {
+            d.update(|s| {
+                s.light = light;
+                for rt in s.agents.iter_mut().filter_map(|a| a.rt.as_mut()) {
+                    rt.set_light(light);
+                }
+            });
+            Value::Null
+        }
         Op::Sleep { agent } => {
             d.update(|s| -> Result<()> {
                 let id = own_worker(s, from, &agent)?;
@@ -1556,7 +1615,7 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                             anyhow::ensure!((1..=100).contains(&n), "1에서 100 사이로 적어야 함");
                             c.scrollback_mb = n;
                         }
-                        "check-merged" | "check-ci" | "check-review" | "check-conflict" | "keep-awake" => {
+                        "check-merged" | "check-ci" | "check-review" | "check-conflict" | "keep-awake" | "restore-sessions" => {
                             let on = match v.as_str() {
                                 "on" => true,
                                 "off" => false,
@@ -1564,6 +1623,7 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                             };
                             match k.as_str() {
                                 "keep-awake" => c.keep_awake = on,
+                                "restore-sessions" => c.restore_sessions = on,
                                 "check-merged" => c.check_merged = on,
                                 "check-ci" => c.check_ci = on,
                                 "check-review" => c.check_review = on,
@@ -1974,6 +2034,8 @@ pub fn run() -> Result<()> {
         .map(|mut info| {
             // PTY는 데몬과 함께 사라진다. 세션 ID가 있으면 resume으로 이어 갈 수 있다.
             if info.status.live() {
+                // 메모리를 아끼려고 재워 둔 것은 끊긴 것이 아니다.
+                info.interrupted = info.resumable && (info.interrupted || info.status != Status::Sleeping);
                 info.status = if info.resumable { Status::Sleeping } else { Status::Exited };
                 info.pid = None;
             }
@@ -1998,6 +2060,7 @@ pub fn run() -> Result<()> {
             config: saved.config,
             builds: 0,
             awake: false,
+            light: false,
             size: (40, 120),
             aux_rows: 10,
         }),
@@ -2020,6 +2083,9 @@ pub fn run() -> Result<()> {
     };
     for (id, session) in known {
         read_title(&d, &id, &session);
+    }
+    if d.lock().config.restore_sessions {
+        recover(&d, true);
     }
     let ticker = d.clone();
     thread::spawn(move || {

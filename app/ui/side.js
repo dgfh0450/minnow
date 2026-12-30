@@ -98,6 +98,12 @@ function agentLine(a) {
   return [title, a.status === 'preparing' ? a.note || word : word];
 }
 
+/** 데몬이 꺼질 때 열려 있던 Claude를 모두 이어서 연다. 아니면 안내만 치운다. */
+async function recover(open) {
+  const v = await act('recover', { open });
+  if (v?.missing) toast(`폴더가 없어 열지 못한 Claude가 ${v.missing}개 있습니다`, true);
+}
+
 function drawSide() {
   if (st.dragging) return;
   $('activity').hidden = !showing();
@@ -116,10 +122,13 @@ function drawSide() {
     }) }));
   const gone = [...new Set([...all.map(projectKey), ...st.projects.map(p => p.root)])].filter(k => opts.hidden.includes(k)).map(k => ({ key: k, name: folderName(k), calls: all.some(x => projectKey(x) === k && tabsOf(x.id).some(calls)) }));
   const lost = space() && !st.filter && hiddenBy(space()), n = filterCount();
-  part($('list'), [data, gone, lost, n, opts, st.filter, all.length], () => {
+  const cut = st.agents.filter(a => a.interrupted && a.status === 'sleeping');
+  part($('list'), [data, gone, lost, n, cut.map(a => [a.id, nameOf(a)]), opts, st.filter, all.length], () => {
     const out = [h('div.section', {}, h('span.fill', {}, opts.group === 'project' ? '프로젝트' : '워크스페이스'),
       h('span.options', {}, iconButton('sliders', n ? `워크스페이스 옵션 (필터 ${n}개 적용 중)` : '워크스페이스 옵션', sideOptions, `.small${n ? '.on' : ''}`), n > 0 && h('span.count', {}, String(n))),
       iconButton('folder-plus', '프로젝트 추가', addProjectMenu, '.small'), iconButton('plus', `새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
+    if (cut.length) out.push(h('div.lost.restore', { title: cut.map(a => `${st.spaces.find(x => x.id === a.space)?.title || ''} · ${nameOf(a)}`).join('\n') }, h('span', {}, `지난번에 열려 있던 Claude ${cut.length}개`), h('div.row', {},
+      h('button.btn.go', { onclick: () => recover(true) }, '모두 이어서 열기'), h('button.btn', { title: '탭은 남아 있어 나중에 하나씩 열 수 있습니다', onclick: () => recover(false) }, '닫기'))));
     if (lost) out.push(h('div.lost', {}, '보고 있는 워크스페이스가 숨겨져 있습니다.', h('button.seg', { onclick: () => { if (lost === 'project') showProject(projectKey(space())); else resetFilters(); } }, lost === 'project' ? '표시' : '필터 재설정')));
     for (const g of data) {
       if (g.label) out.push(groupHead(g));
@@ -251,7 +260,7 @@ function sideOptions(e) {
     const only = k => setOpt('only', opts.only.includes(k) ? opts.only.filter(x => x !== k) : [...opts.only, k]);
     const found = keys.filter(k => folderName(k).toLowerCase().includes(q.toLowerCase()));
     return [
-      h('h4', {}, '워크스페이스 옵션'),
+      h('h4', {}, h('span.fill', {}, '워크스페이스 옵션'), h('button.seg', { onclick: () => { $('menu').hidden = true; openCleanup(); } }, 'worktree 정리')),
       choices('그룹화 기준', opts.group, { none: '없음', project: '프로젝트', pr: 'PR', status: '상태' }, v => setOpt('group', v)),
       choices('정렬 기준', opts.sort, { name: '이름', smart: '에이전트 활동', recent: '최근', manual: '수동' }, v => { if (v === 'manual' && !opts.spaceOrder.length) opts.spaceOrder = [...lastOrder]; setOpt('sort', v); }),
       SORT_NOTE[opts.sort] && h('small.hint', {}, SORT_NOTE[opts.sort]),

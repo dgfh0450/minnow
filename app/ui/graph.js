@@ -94,8 +94,8 @@ function graphLines(row, commit, head) {
   }
   const dot = { cx: x(row.at), cy: ROW / 2, stroke: 'none' };
   if (head) add('circle', { ...dot, r: 6, fill: row.color });
-  add('circle', { ...dot, r: head ? 2.5 : commit.parents.length > 1 ? 4.5 : 3.8, fill: head ? '#111' : row.color });
-  if (!head && commit.parents.length > 1) add('circle', { ...dot, r: 2, fill: '#111' });
+  add('circle', { ...dot, r: head ? 2.5 : commit.parents.length > 1 ? 4.5 : 3.8, fill: row.color, ...(head && { style: 'fill:var(--doc)' }) });
+  if (!head && commit.parents.length > 1) add('circle', { ...dot, r: 2, style: 'fill:var(--doc)' });
   return svg;
 }
 

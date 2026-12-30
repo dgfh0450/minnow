@@ -87,6 +87,8 @@ enum Cmd {
     Sleep { agent: String },
     /// 자거나 종료된 에이전트의 세션을 이어서 연다
     Resume { agent: String },
+    /// 데몬이 꺼질 때 열려 있던 Claude를 모두 이어서 연다
+    Recover,
     /// 종료된 에이전트를 목록에서 지운다 (worktree는 남긴다)
     Rm { agent: String },
     /// 메시지를 보낸다. 상대가 대기 중이 되면 전달된다
@@ -418,6 +420,7 @@ fn run(cmd: Cmd) -> Result<()> {
             println!("shell          {}", if c.shell.is_empty() { "(OS 기본값)" } else { &c.shell });
             let on = |b| if b { "on" } else { "off" };
             println!("keep-awake     {}  (Claude가 일하는 동안 PC가 잠들지 않게 함)", on(c.keep_awake));
+            println!("restore-sessions {}  (데몬이 켜질 때 열려 있던 Claude를 이어서 엶)", on(c.restore_sessions));
             println!("check-merged   {}  (PR 자동 확인. 모두 off면 gh를 스스로 부르지 않음)", on(c.check_merged));
             println!("check-ci       {}\ncheck-review   {}\ncheck-conflict {}", on(c.check_ci), on(c.check_review), on(c.check_conflict));
             return Ok(());
@@ -511,6 +514,7 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::WorkerStop { agent } => Op::Stop { agent },
         Cmd::Sleep { agent } => Op::Sleep { agent },
         Cmd::Resume { agent } => Op::Resume { agent },
+        Cmd::Recover => Op::Recover { open: true },
         Cmd::Rm { agent } => Op::Forget { agent },
         Cmd::Send { to, body } => Op::Send { to, body: text(body)? },
         Cmd::Ask { question } => Op::Ask { question: text(question)? },

@@ -33,10 +33,11 @@ function setupMonaco(base) {
     'editor.background': '#111111', 'editorGutter.background': '#111111', 'editor.lineHighlightBackground': '#1b1b1b', 'editor.lineHighlightBorder': '#00000000',
     'editorWidget.background': '#222222', 'editorStickyScroll.background': '#161616', 'diffEditor.insertedLineBackground': '#2c3a2499', 'diffEditor.removedLineBackground': '#4b1c1c99',
   } });
+  monaco.editor.defineTheme('minnow-light', { base: 'vs', inherit: true, rules: [], colors: { 'editor.lineHighlightBackground': '#f5f5f5', 'editor.lineHighlightBorder': '#00000000' } });
 }
 
 const editorOptions = () => ({
-  theme: 'minnow', fontFamily: FONT, fontSize: main.size, wordWrap: load('wrap', false) ? 'on' : 'off', automaticLayout: true, scrollBeyondLastLine: false, minimap: { enabled: false },
+  theme: isLight() ? 'minnow-light' : 'minnow', fontFamily: FONT, fontSize: main.size, wordWrap: load('wrap', false) ? 'on' : 'off', automaticLayout: true, scrollBeyondLastLine: false, minimap: { enabled: false },
   smoothScrolling: true, renderLineHighlight: 'all', padding: { top: 8, bottom: 8 }, fixedOverflowWidgets: true, unicodeHighlight: { ambiguousCharacters: false },
   quickSuggestions: false, suggestOnTriggerCharacters: false, wordBasedSuggestions: 'off', parameterHints: { enabled: false }, hover: { enabled: 'off' },
   codeLens: false, inlayHints: { enabled: 'off' }, lightbulb: { enabled: 'off' }, occurrencesHighlight: 'off', links: false,
@@ -127,5 +128,7 @@ const Editor = {
     d.model.pushEditOperations([], [{ range: { startLineNumber: a + 1, startColumn: 1, endLineNumber: end, endColumn: d.model.getLineMaxColumn(end) }, text: now.slice(a, now.length - b).join('\n') }], () => null);
     d.model.pushStackElement();
   },
+  /** 열려 있는 편집기의 색을 바꾼다. 아직 불러오지 않았으면 열 때 맞춰진다. */
+  theme() { window.monaco?.editor.setTheme(editorOptions().theme); },
   fontSize() { this.active()?.updateOptions({ fontSize: main.size, wordWrap: load('wrap', false) ? 'on' : 'off' }); },
 };

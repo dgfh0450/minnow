@@ -6,8 +6,8 @@ use ghostty_vt::{
     kitty::graphics::{ImageFormat, PlacementIterator, RustPngDecoder, set_png_decoder},
     render::{CellIterator, ImageIterator, RowIterator},
     screen::CellWide,
-    style::{StyleColor, Underline},
-    terminal::{Mode, Point, PointCoordinate, ScrollViewport},
+    style::{RgbColor, StyleColor, Underline},
+    terminal::{ColorScheme, Mode, Point, PointCoordinate, ScrollViewport},
 };
 use serde::{Deserialize, Serialize};
 
@@ -151,6 +151,23 @@ impl Term {
             placements: PlacementIterator::new()?,
             dialog: None,
         })
+    }
+
+    /// 프로그램이 물어보면 알려 줄 밝기. 바뀔 때 알려 달라고 한 프로그램에는 보낼 바이트를 돌려준다.
+    /// 색은 GUI(`term.js`)와 같아야 한다.
+    pub fn set_light(&mut self, light: bool) -> Result<Vec<u8>> {
+        let rgb = |v: u32| Some(RgbColor { r: (v >> 16) as u8, g: (v >> 8) as u8, b: v as u8 });
+        let (fg, bg, scheme) =
+            if light { (0x2e3434, 0xffffff, ColorScheme::Light) } else { (0xffffff, 0x282c34, ColorScheme::Dark) };
+        self.inner.set_default_fg_color(rgb(fg))?;
+        self.inner.set_default_bg_color(rgb(bg))?;
+        self.inner.set_color_scheme(Some(scheme));
+        if !self.inner.mode(Mode::COLOR_SCHEME_REPORT)? {
+            return Ok(Vec::new());
+        }
+        let mut buf = [0; 16];
+        let n = scheme.encode_report(&mut buf)?;
+        Ok(buf[..n].to_vec())
     }
 
     pub fn write(&mut self, data: &[u8]) -> Output {
@@ -361,6 +378,21 @@ fn color(c: StyleColor) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_theme() {
+        let mut t = Term::new(5, 20, 1000, 0).unwrap();
+        let ask = b"\x1b]11;?\x1b\\";
+        assert!(t.set_light(false).unwrap().is_empty()); // 알려 달라고 하지 않았다.
+        assert!(String::from_utf8(t.write(ask).reply).unwrap().contains("rgb:2828/2c2c/3434"));
+        t.write(b"\x1b[?2031h");
+        assert_eq!(t.set_light(true).unwrap(), b"\x1b[?997;2n");
+        assert!(String::from_utf8(t.write(ask).reply).unwrap().contains("rgb:ffff/ffff/ffff"));
+        assert_eq!(t.write(b"\x1b[?996n").reply, b"\x1b[?997;2n");
+        // 바꿔도 색을 정하지 않은 글자는 그대로 기본색이다.
+        t.write(b"a");
+        assert_eq!(t.frame().lines[0][0].fg, Color::None);
+    }
 
     fn term() -> Term {
         init_thread();

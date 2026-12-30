@@ -51,6 +51,7 @@ function settingsPages() {
   const pages = [
     { id: 'general', icon: 'gear', title: '일반', desc: '절전 방지, 확인 창, 버전', groups: [
       ['', [conf('keep-awake', '컴퓨터 절전 방지', `Claude가 작업하는 동안 PC가 잠들지 않게 합니다. 창을 닫아도 동작하며 화면은 꺼질 수 있습니다. ${lid}`, v => sw(v, v => flag('keep-awake', v)), '잠자기 sleep awake caffeinate')]],
+      ['시작할 때', [conf('restore-sessions', '세션 자동 복구', '데몬이 다시 켜지면 지난번에 열려 있던 Claude를 모두 이어서 엽니다. 하던 일을 스스로 계속하지는 않고 입력을 기다립니다. 꺼 두면 왼쪽 목록에서 묻습니다.', v => sw(v, v => flag('restore-sessions', v)), '재부팅 이어서 열기 resume restore')]],
       ['확인', Object.entries(SKIPS).map(([k, [label, desc]]) => ({ id: `ask-${k}`, label, desc, words: '다시 묻지 않기 확인 창', make: () => sw(!load('skip', {})[k], v => store('skip', { ...load('skip', {}), [k]: !v })) }))],
       ['정보', [{ id: 'version', label: '버전', desc: st.old ? '데몬이 이전 버전입니다. 다시 켜면 새 기능을 모두 쓸 수 있습니다.' : '창과 데몬이 같은 버전입니다.', words: '데몬 업데이트', make: () => h('span.row', {}, h('span.dim', {}, `minnow ${myVersion || ''}`), st.old && h('button.btn', { onclick: restartDaemon }, '데몬 다시 켜기')) }]]] },
     { id: 'agents', group: '에이전트', icon: 'claude', title: '에이전트', desc: '새로 여는 Claude에 적용됩니다.', groups: [
@@ -68,7 +69,8 @@ function settingsPages() {
     { id: 'git', group: '워크스페이스', icon: 'branch', title: 'Git 및 리뷰', desc: 'PR 자동 확인과 그래프', groups: [
       ['PR 자동 확인', [['check-merged', '병합됨', 'worktree로 전환할 때도 한 번 확인합니다.'], ['check-ci', 'CI 실패', ''], ['check-review', '리뷰 댓글', ''], ['check-conflict', '충돌', '']].map(([k, label, desc]) => conf(k, label, desc, v => sw(v, v => flag(k, v)), 'github gh pull request')), '5분마다 확인하고 새 소식은 활동에 알립니다. 모두 끄면 gh를 스스로 부르지 않습니다.'],
       ['그래프', [{ id: 'graphall', label: '처음 보여 줄 브랜치', desc: 'worktree마다 따로 고른 것이 있으면 그것을 따릅니다.', words: 'graph 그래프', make: () => seg(load('graphAll', false) ? 'all' : 'head', { head: '현재 브랜치', all: '모든 브랜치' }, v => store('graphAll', v === 'all')) }]]] },
-    { id: 'appearance', group: '앱', icon: 'sliders', title: '모양', desc: '글자 크기, 왼쪽 목록, 파일 목록, 상태 줄', groups: [
+    { id: 'appearance', group: '앱', icon: 'sliders', title: '모양', desc: '테마, 글자 크기, 왼쪽 목록, 파일 목록, 상태 줄', groups: [
+      ['테마', [{ id: 'theme', label: '테마', desc: '시스템은 OS의 밝기 설정을 따릅니다. Claude의 테마가 auto면 터미널 안의 색도 함께 바뀝니다.', words: 'theme 다크 화이트 라이트 어둡게 밝게 dark light white 색', make: () => seg(pickedTheme(), THEMES, v => { store('theme', v); applyTheme(); }) }]],
       ['글자', [{ id: 'font', label: '터미널과 편집기 글자 크기', desc: `${keyName('+ - 0')}로도 바꿀 수 있습니다.`, words: 'font size 확대', make: () => h('span.row', {}, iconButton('minus', '작게', () => { fontSize(-1); drawSettings(); }), h('span.now', {}, String(main.size)), iconButton('plus', '크게', () => { fontSize(1); drawSettings(); }), h('button.seg', { onclick: () => { fontSize(0); drawSettings(); } }, '기본값')) }]],
       ['왼쪽 목록', [side('group', '그룹화 기준', { none: '없음', project: '프로젝트', pr: 'PR', status: '상태' }), side('sort', '정렬 기준', { name: '이름', smart: '에이전트 활동', recent: '최근', manual: '수동' }, SORT_NOTE[opts.sort]),
         side('projects', '프로젝트 순서', { manual: '수동', recent: '최근' }), side('card', '카드 레이아웃', { detail: '상세', compact: '컴팩트' }), side('agents', '에이전트 활동 레이아웃', { full: '전체 목록', compact: '컴팩트' }),

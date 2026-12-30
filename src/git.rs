@@ -19,6 +19,8 @@ pub fn git_fed(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String>
         .args(args)
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // 살펴보기만 할 때는 index를 잠그지 않아 일하는 에이전트의 git과 부딪치지 않는다.
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

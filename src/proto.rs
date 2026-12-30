@@ -150,6 +150,9 @@ pub struct AgentInfo {
     /// 대화가 한 번이라도 있어 --resume으로 이어 갈 수 있음.
     #[serde(default)]
     pub resumable: bool,
+    /// 데몬이 꺼질 때 열려 있었고 아직 다시 열지 않았다.
+    #[serde(default)]
+    pub interrupted: bool,
     /// None이면 설정의 기본값. "all", "none", 또는 MCP 설정 파일 경로.
     #[serde(default)]
     pub mcp: Option<String>,
@@ -276,6 +279,8 @@ pub struct Config {
     pub scrollback_mb: usize,
     /// Claude가 일하는 동안 PC가 잠들지 않게 할지.
     pub keep_awake: bool,
+    /// 데몬이 켜질 때 지난번에 열려 있던 Claude를 이어서 열지.
+    pub restore_sessions: bool,
     /// PR 자동 확인. 모두 꺼져 있으면 `gh`를 스스로 부르지 않는다.
     pub check_merged: bool,
     pub check_ci: bool,
@@ -295,6 +300,7 @@ impl Default for Config {
             shell: String::new(),
             scrollback_mb: 2,
             keep_awake: false,
+            restore_sessions: false,
             check_merged: false,
             check_ci: false,
             check_review: false,
@@ -334,6 +340,10 @@ pub enum Op {
     ScrollTo { agent: String, row: usize },
     Stop { agent: String },
     Resume { agent: String },
+    /// 데몬이 꺼질 때 열려 있던 Claude를 모두 이어서 연다. `open`이 false면 표시만 지운다.
+    Recover { open: bool },
+    /// GUI의 밝기. 터미널 안의 프로그램에 알린다.
+    Theme { light: bool },
     Sleep { agent: String },
     Config { set: Option<(String, String)> },
     Forget { agent: String },

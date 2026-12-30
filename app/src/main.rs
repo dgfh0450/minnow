@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{connect, files, git, github, graph, panel, platform, project, proto::*, sessions, tidy, usage};
+use minnow::{cleanup, connect, files, git, github, graph, panel, platform, project, proto::*, sessions, tidy, usage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime::spawn_blocking, ipc::Channel};
@@ -34,6 +34,8 @@ struct App {
     notify: Mutex<notify::Settings>,
     /// 지금 하는 복제를 멈추는 스위치.
     clone: Mutex<Arc<AtomicBool>>,
+    /// 용량을 재는 일을 멈추는 스위치.
+    sizing: Mutex<Arc<AtomicBool>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -350,6 +352,31 @@ async fn clone_repo(app: State<'_, App>, url: String, parent: PathBuf, name: Str
 }
 
 #[tauri::command]
+async fn cleanup_list() -> Answer {
+    background(|| Ok(serde_json::to_value(cleanup::list(&mut connect()?)?)?)).await
+}
+
+/// 하나씩 재서 끝나는 대로 `[id, 바이트]`를 보낸다.
+#[tauri::command]
+async fn cleanup_sizes(app: State<'_, App>, dirs: Vec<(String, PathBuf)>, out: Channel<(String, u64)>) -> Answer {
+    let stop = Arc::new(AtomicBool::new(false));
+    std::mem::replace(&mut *lock(&app.sizing), stop.clone()).store(true, Ordering::Relaxed);
+    background(move || {
+        for (id, dir) in dirs {
+            let Some(n) = cleanup::size(&dir, &stop) else { break };
+            out.send((id, n))?;
+        }
+        Ok(Value::Null)
+    })
+    .await
+}
+
+#[tauri::command]
+fn stop_cleanup(app: State<App>) {
+    lock(&app.sizing).store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
 fn stop_clone(app: State<App>) {
     lock(&app.clone).store(true, Ordering::Relaxed);
 }
@@ -362,7 +389,7 @@ fn main() {
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, disk_version, save_file, original, diff,
-            pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, sessions, search_sessions, delete_session, branches, search_github, open_outside,
+            pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
             git_graph, git_commit, git_commit_diff, tidy_text, notify_set, notify_test, memory, ports, stop_port
         ])
