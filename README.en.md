@@ -6,7 +6,7 @@ A lightweight desktop app that runs several Claude Code, Codex, and Antigravity 
 
 ## Install
 
-**Windows** (64-bit, 10 or later): run `minnow-<version>-setup.exe`. It installs to `%LOCALAPPDATA%\Programs\minnow` without administrator rights and adds a Start menu entry. To update, install the new version over the old one. Running Claude sessions don't end. Afterwards, open the window again and choose "Restart" to move the daemon to the new version. Remove it from the app list in Windows Settings. Your settings and history (`~/.minnow`) are kept. To use it without installing, unpack the zip.
+**Windows** (64-bit, 10 or later): run `minnow-<version>-setup.exe`. It installs to `%LOCALAPPDATA%\Programs\minnow` without administrator rights and adds a Start menu entry. To update, install the new version over the old one. Running Claude sessions don't end. Open the window again afterwards and the daemon moves to the new version. If no tabs are running it switches right away. Otherwise it asks whether to switch now or when work finishes. Agents are resumed after the switch. Remove it from the app list in Windows Settings. Your settings and history (`~/.minnow`) are kept. To use it without installing, unpack the zip.
 
 **Mac**: open the dmg made by `scripts/bundle-mac.sh` and move `minnow.app` to the Applications folder.
 
@@ -89,7 +89,9 @@ Open "Clean up worktrees" from the dashboard or the workspace options. It lists 
 
 ## Agents
 
-The first time you open the app, it finds the agents installed on your computer and asks which to use and which is the default. Later, turn them on or off and set a default model and extra arguments under "Agents" in Settings. You can also choose in the new workspace dialog and the `+` menu.
+The first time you open the app, it finds the agents installed on your computer and asks which to use and which is the default. Later, turn them on or off and set a default model and extra arguments under "Agents" in Settings. You can select several models to use for each agent.
+
+Choose an agent from the `+` next to the tabs, the `+` on a card in the left list, or the card's right-click menu. The models you selected appear directly in the menu, and `›` shows all of them. The new workspace dialog also lets you pick the agent and model.
 
 | | Claude Code | Codex (preview) | Antigravity (preview) |
 |---|---|---|---|
@@ -147,7 +149,7 @@ Change them on the Settings page or with `minnow config`. These are the names us
 | Key | Default | Meaning |
 |---|---|---|
 | `default-agent` | claude | Agent used first for new tabs and new work: `claude`, `codex`, or `antigravity` |
-| `claude` `codex` `antigravity` | on | Whether to use it. Add `-model` or `-args` for its default model and extra arguments |
+| `claude` `codex` `antigravity` | on | Whether to use it. Add `-model` (default model), `-models` (models in the menu, separated by commas), or `-args` (extra arguments) |
 | `max-builds` | 2 | How many `minnow run` commands and automatic installs run at once. 0 means no limit |
 | `image-mb` | 10 | Images kept per agent. 0 turns them off |
 | `scrollback-mb` | 2 | Past output kept per terminal (1 to 100), from the next tab you open |

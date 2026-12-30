@@ -678,7 +678,8 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
                 bail!("{}", tr!("이 PC에서 찾지 못한 에이전트: {0}", cli.title()));
             }
         }
-        n.model = n.model.filter(|m| !m.trim().is_empty()).or(Some(conf.model).filter(|m| !m.is_empty()));
+        // 빈 글은 기본 모델을 쓰지 않고 프로그램에 맡긴다는 뜻이다.
+        n.model = Some(n.model.unwrap_or(conf.model)).filter(|m| !m.trim().is_empty());
         n.model.as_deref().map(agents::check_model).transpose()?;
     }
     if let Some(r) = &n.resume {
@@ -1874,6 +1875,11 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                                         agents::check_model(&v)?;
                                     }
                                     x.model = v;
+                                }
+                                "models" => {
+                                    let list: Vec<String> = v.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).collect();
+                                    list.iter().try_for_each(|m| agents::check_model(m))?;
+                                    x.models = list;
                                 }
                                 "args" => {
                                     agents::split_args(&v)?;

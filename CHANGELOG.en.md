@@ -2,6 +2,14 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.10.1 (2026-12-30)
+
+- Choose an agent from the `+` next to the tabs, the `+` on a card in the left list, the card's right-click menu, or the empty screen. Select `›` to pick a model too.
+- Select several models to use for each agent. They appear directly in the menu. Set them in the first-run dialog or in Settings, or with `minnow config codex-models a,b`.
+- "Default model" now reads "Auto (chosen by Claude)" and so on.
+- After an update, opening the window also moves the daemon to the new version. If no tabs are running it switches right away. Otherwise you choose between switching now and switching when work finishes. Agents are resumed afterwards.
+- Fixed a problem where the agent list wasn't loaded again when the daemon changed while the window was open, which left only Claude and a message asking you to restart the daemon.
+
 ## 0.10.0 (2026-12-30)
 
 Besides Claude, you can now use Codex (GPT) and the Antigravity CLI (Gemini). Update both the window and the daemon.

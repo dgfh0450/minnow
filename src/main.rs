@@ -163,7 +163,7 @@ enum Cmd {
     },
     /// 설정을 보거나 바꾼다: sleep-minutes, max-running, max-builds, image-mb, mcp, plugins, shell,
     /// check-merged, check-ci, check-review, check-conflict, default-agent,
-    /// claude·codex·antigravity (on, off), 그 뒤에 -model이나 -args를 붙인 것
+    /// claude·codex·antigravity (on, off), 그 뒤에 -model, -models, -args를 붙인 것
     Config { key: Option<String>, value: Option<String> },
     /// 표시 언어를 보거나 바꾼다: system, ko, en
     Lang { value: Option<String> },
@@ -475,7 +475,10 @@ fn run(cmd: Cmd) -> Result<()> {
             println!("{}", tr!("default-agent  {0}  (claude, codex, antigravity)", c.default_agent.id()));
             for x in agents::Cli::ALL {
                 let a = agents::conf(&c.agents, x);
-                println!("{:<14} {}\n{:<14} {}\n{:<14} {}", x.id(), on(!a.off), format!("{}-model", x.id()), a.model, format!("{}-args", x.id()), a.args);
+                println!("{:<18} {}", x.id(), on(!a.off));
+                for (k, v) in [("model", &a.model), ("models", &a.models.join(",")), ("args", &a.args)] {
+                    println!("{:<18} {v}", format!("{}-{k}", x.id()));
+                }
             }
             println!("check-ci       {}\ncheck-review   {}\ncheck-conflict {}", on(c.check_ci), on(c.check_review), on(c.check_conflict));
             return Ok(());

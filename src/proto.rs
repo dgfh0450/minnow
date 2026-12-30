@@ -300,8 +300,10 @@ pub struct HookEvent {
 pub struct AgentConf {
     /// 쓰지 않기로 했는지.
     pub off: bool,
-    /// 비우면 그 프로그램의 기본 모델.
+    /// 비우면 그 프로그램이 정한다.
     pub model: String,
+    /// 메뉴와 새 작업에서 보여 줄 모델. 비우면 모두.
+    pub models: Vec<String>,
     /// 실행할 때 덧붙일 인자.
     pub args: String,
 }

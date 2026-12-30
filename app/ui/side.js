@@ -187,12 +187,13 @@ function card(x, g) {
   const facts = [x.from, x.branch].filter(Boolean).join(' · ');
   const links = [x.issue && h('span.pr', { title: tr('이 이슈로 만든 워크스페이스') }, icon('issue'), `#${x.issue}`),
     x.pr && h(`span.pr${x.pr.bad ? '.bad' : ''}.${x.pr.state}`, { title: x.pr.title }, icon('pull'), `#${x.pr.n}`)].filter(Boolean);
+  const start = iconButton('plus', tr('에이전트나 터미널 열기'), e => startMenu(e, x.id), '.small.start');
   const graph = iconButton('graph', tr('Git 그래프'), () => openGraph(x.id), '.small'), second = !small && (facts || links.length > 0);
   const el = h(`div.card${x.on ? '.on' : ''}${x.attention ? '.attention' : ''}${small ? '.small' : ''}`, { onclick: e => go(e), oncontextmenu: e => spaceMenu(e, x.id) },
     h('button.top', { onclick: e => go(e) }, s.status && h(`span.dot.${x.top || 'none'}`, { title: x.top ? LABEL[x.top] : tr('탭 없음') }), h('span.title', { title: x.title }, x.title), x.pin && h('span.tiny', { title: tr('위에 고정함') }, icon('pin')), x.muted && h('span.tiny', { title: tr('이 worktree의 알림을 껐습니다') }, icon('mute')),
       small && links, h('span.when', {}, x.when || '')),
-    h('span.more', {}, !second && graph, iconButton('more', tr('더 보기'), e => spaceMenu(e, x.id), '.small')),
-    second && h('div.facts', {}, h('span.fill', { title: facts }, facts), links, graph),
+    h('span.more', {}, !second && [start, graph], iconButton('more', tr('더 보기'), e => spaceMenu(e, x.id), '.small')),
+    second && h('div.facts', {}, h('span.fill', { title: facts }, facts), links, start, graph),
     !small && x.memo && h('div.memo', { title: x.memo }, x.memo),
     s.activity && x.agents.length > 0 && (rows ? h('div.rows', {}, x.agents.map(a => h(`button.agent${a.on ? '.on' : ''}${a.bold ? '.bold' : ''}`, { title: a.line.filter(Boolean).join(' - '), onclick: e => (a.tab === 'aux' ? (go(e), showAux()) : go(e, a.id)) },
       kind(a), h('span.fill', {}, h(`b.${a.status}.word`, {}, a.line[0]), a.line[1] && h('span', {}, ` - ${a.line[1]}`)), a.model && h('span.model', {}, a.model), a.mem && h('span.mem', { title: tr('하위 프로세스를 포함한 메모리') }, a.mem), h('span.ago', {}, a.when)))) : h('div.agents', {}, x.agents.map(kind))),

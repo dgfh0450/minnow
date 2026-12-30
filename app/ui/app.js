@@ -150,6 +150,7 @@ const NEW = { cwd: '', tab: 'claude', space: null, worktree: false, issue: null,
 
 function connect() {
   const out = new Channel();
+  let fresh = true;
   out.onmessage = s => {
     if (s.lost !== undefined) {
       toast(tr`데몬과 연결이 끊겼습니다. 다시 연결합니다.\n${s.lost}`, true);
@@ -157,6 +158,8 @@ function connect() {
       return;
     }
     snapshot(s);
+    if (fresh) { fresh = false; daemonReady(s); }
+    if (st.old) updateDaemon();
   };
   [focused, sized] = [null, '']; // 새로 뜬 데몬은 볼 탭과 크기를 모른다.
   tellTheme();
@@ -190,14 +193,39 @@ window.__TAURI__.event.listen('notice', ({ payload: id }) => {
 });
 
 let myVersion = null;
-window.__TAURI__.app.getVersion().then(v => { myVersion = v; });
+const versionKnown = window.__TAURI__.app.getVersion().then(v => { myVersion = v; });
+/** a가 b보다 앞선 버전인지. */
+const older = (a, b) => { const [x, y] = [a, b].map(v => String(v).split('.').map(Number)), i = x.findIndex((n, i) => n !== y[i]); return i >= 0 && x[i] < y[i]; };
 /** 창만 새 버전이면 새 기능이 조용히 빠지므로 알리고, 사용자가 고르면 다시 켠다. */
-async function restartDaemon() {
-  const busy = st.agents.filter(a => live(a) && a.status !== 'sleeping');
-  const names = busy.map(a => `${nameOf(a)} (${LABEL[a.status]})`).join('\n');
-  if (!await ask(tr('데몬을 새 버전으로 다시 켤까요?'), `${busy.length ? tr`실행 중인 탭이 모두 끝납니다.\n\n${names}\n\n대화는 "이어서 열기"로 계속할 수 있지만, 하던 일과 터미널의 명령은 중단됩니다.` : tr('실행 중인 탭이 없습니다.')}`, tr('다시 켜기'), busy.length > 0)) return;
-  await act('shutdown', { force: true });
+const running = () => st.agents.filter(a => live(a) && a.status !== 'sleeping');
+/** 연결될 때마다 부른다. 데몬이 바뀌면 에이전트 목록도 달라진다. */
+async function daemonReady(s) {
+  await versionKnown;
+  if (s.version === myVersion && sessionStorage.reopen) { delete sessionStorage.reopen; recover(true); }
+  loadAgents(true);
 }
+async function swapDaemon() {
+  st.swapWhenIdle = false;
+  sessionStorage.swapped = myVersion; // 바꿔도 버전이 다르면 되풀이하지 않는다.
+  sessionStorage.reopen = '1';
+  if (await act('shutdown', { force: true }) === undefined) delete sessionStorage.reopen;
+}
+/** 창이 데몬보다 새 버전이다. 잃을 것이 없으면 바로 바꾸고, 아니면 한 번 묻는다. */
+function updateDaemon() {
+  if (sessionStorage.swapped === myVersion || st.swapping || !older(st.version, myVersion)) return;
+  if (!running().length) { st.swapping = true; toast(tr('데몬을 새 버전으로 바꾸고 있습니다')); swapDaemon().finally(() => { st.swapping = false; }); return; }
+  if (st.swapWhenIdle) { if (settled()) swapDaemon(); return; }
+  if (sessionStorage.swapAsked !== myVersion && !document.querySelector('dialog')) { sessionStorage.swapAsked = myVersion; restartDaemon(); }
+}
+/** 모든 에이전트가 답을 마치고 잠시 지났는지. */
+const settled = () => running().filter(a => a.tab === 'claude').every(a => a.status === 'idle' && !a.queued && Date.now() - a.since > 10000);
+function restartDaemon() {
+  const busy = running(), names = busy.map(a => `${nameOf(a)} (${LABEL[a.status]})`).join('\n'), works = busy.some(a => a.tab === 'claude' && a.status !== 'idle');
+  const wait = works && h('button.btn', { type: 'button', onclick: () => { st.swapWhenIdle = true; d.close(); refresh(); } }, tr('일이 끝나면 바꾸기'));
+  const d = dialog(tr('데몬을 새 버전으로 바꿀까요?'), h('p.pre', {}, busy.length ? tr`${names}\n\n에이전트는 끝냈다가 바로 이어서 엽니다. 입력칸에 쓰던 글과 하던 일, 터미널에서 실행 중인 명령은 중단됩니다.` : tr('실행 중인 탭이 없습니다.')),
+    { ok: tr('지금 바꾸기'), cancel: tr('나중에'), danger: works, extra: [wait].filter(Boolean), submit: () => { swapDaemon(); } });
+}
+setInterval(() => { if (st.old && st.swapWhenIdle) updateDaemon(); }, 3000);
 
 const seen = new Map();
 let docAt = 0;
@@ -214,6 +242,7 @@ function snapshot(s) {
   if (call && !document.hasFocus()) win.requestUserAttention(2);
   inited = true;
   st.inbox = s.inbox;
+  st.version = s.version;
   st.old = !!myVersion && s.version !== myVersion;
   st.awake = s.awake;
   st.projects = s.projects || [];
@@ -329,9 +358,9 @@ function selectTab(id) {
 function step(list, now, by, go) {
   if (list.length) go(list[(Math.max(0, list.indexOf(now)) + by + list.length) % list.length]);
 }
-async function openTab(tab, cwd = '', cli = null) {
+async function openTab(tab, cwd = '', cli = null, model = null) {
   if (!st.space) return newWork();
-  const v = await act('new', { ...NEW, space: st.space, tab, cwd, agent: tab === 'claude' ? cli || mainCli() : null });
+  const v = await act('new', { ...NEW, space: st.space, tab, cwd, agent: tab === 'claude' ? cli || mainCli() : null, model });
   if (!v) return;
   if (tab === 'aux') { st.auxOpen = true; store('auxOpen', true); setTimeout(() => aux.focus(), 300); } else st.want = v.id;
 }
@@ -496,8 +525,8 @@ function drawTabs() {
     queueMicrotask(() => { strip.scrollLeft = left; if (tabSeen !== chosen) $('tabs').querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabSeen = chosen; });
     return [shared, shared && h('i.tab-line'), strip,
       iconButton('plus', tr('새 탭'), e => menu(e, [
-        ...agentItems(k => openTab('claude', '', k)), [tr('터미널'), () => openTab('shell'), keyName('E')],
-        !auxOf(st.space) && [tr('보조 터미널'), () => openTab('aux'), keyName('J')],
+        ...agentItems(e, (k, m) => openTab('claude', '', k, m)), '-', [tr('터미널'), () => openTab('shell'), keyName('E')],
+        !auxOf(st.space) && [tr('보조 터미널'), () => openTab('aux'), keyName('J')], '-', [tr('에이전트 설정...'), agentSettings],
       ])),
     ];
   });
@@ -510,13 +539,13 @@ function drawCenter() {
   // 화면이 없는 까닭과 다음에 할 일을 보여 준다.
   const blank = !a || !live(a) || a.status === 'sleeping' || a.status === 'preparing' || a.status === 'waiting';
   $('blank').hidden = !blank;
-  if (blank) part($('blank'), [a && nameOf(a), a?.id, a?.status, a?.note, setupTab(a)?.id, a?.last_message, a?.resumable, x?.id, x?.title, st.projects.length, mainCli()], () => {
+  if (blank) part($('blank'), [a && nameOf(a), a?.id, a?.status, a?.note, setupTab(a)?.id, a?.last_message, a?.resumable, x?.id, x?.title, st.projects.length, mainCli(), usable()], () => {
     if (!x && !st.projects.length) return [h('h2', {}, tr('아직 프로젝트가 없습니다')), h('p', {}, tr('내 PC의 폴더를 고르거나 외부 저장소를 복제해 시작하세요.')),
       h('button.btn.go', { onclick: () => addProject().then(revealProject) }, tr('프로젝트 추가'))];
     if (!x) return [h('h2', {}, tr('아직 작업이 없습니다')), h('p', {}, tr('프로젝트를 골라 지시를 적으면 worktree와 에이전트가 준비됩니다.')),
       h('button.btn.go', { onclick: () => newWork() }, tr('새 작업'))];
     if (!a) return [h('h2', {}, x.title), h('p', {}, x.path), h('div.row', {},
-      h('button.btn.go', { onclick: () => openTab('claude') }, tr`${CLIS[mainCli()].name} 열기`), h('button.btn', { onclick: () => openTab('shell') }, tr('터미널 열기')))];
+      usable().map((k, i) => h(`button.btn${k === mainCli() ? '.go' : ''}.with-icon`, { 'data-cli': k, onclick: () => openTab('claude', '', k) }, icon(k), tr`${CLIS[k].name} 열기`)), h('button.btn', { onclick: () => openTab('shell') }, tr('터미널 열기')))];
     const script = setupTab(a);
     return [h('h2', {}, `${nameOf(a)} · ${LABEL[a.status]}`), a.note && h('pre', {}, a.note), script && h('button.btn', { onclick: () => selectSpace(script.space, script.id) }, tr('셋업 스크립트 출력 보기')), a.last_message && h('pre', {}, a.last_message),
       (!live(a) || a.status === 'sleeping') && h('div.row', {},
@@ -591,8 +620,8 @@ function drawStatus() {
   const a = currentTab(), claude = st.agents.filter(a => a.tab === 'claude');
   const counts = ['needs_approval', 'failed', 'working', 'idle'].map(s => [s, claude.filter(a => a.status === s).length]).filter(c => c[1]);
   const about = a && [a.id, LABEL[a.status], a.model, a.permission_mode, space()?.path].filter(Boolean).join(' · ');
-  part($('status'), [counts, about, a?.note, st.old, st.awake, memoryOn() && U.data?.total], () => [
-    st.old && h('button.old', { title: tr('새 기능을 모두 쓰려면 데몬을 다시 켜야 합니다'), onclick: restartDaemon }, tr('데몬이 이전 버전입니다 · 다시 켜기')),
+  part($('status'), [counts, about, a?.note, st.old, st.swapWhenIdle, st.awake, memoryOn() && U.data?.total], () => [
+    st.old && h('button.old', { title: tr('새 기능을 모두 쓰려면 데몬을 다시 켜야 합니다'), onclick: restartDaemon }, st.swapWhenIdle ? tr('일이 끝나면 데몬을 새 버전으로 바꿉니다') : tr('데몬이 이전 버전입니다 · 바꾸기')),
     h('span.fill', {}, about || '', a?.note && live(a) ? `  ${a.note}` : ''),
     ...counts.map(([s, n]) => h('span.item', {}, h(`span.dot.${s}`), `${LABEL[s]} ${n}`)),
     st.awake && h('span.item', { title: tr('에이전트가 작업하는 동안 PC가 잠들지 않게 하고 있습니다') }, icon('coffee'), tr('절전 방지 중')),
@@ -961,7 +990,7 @@ function spaceMenu(e, id) {
   const x = st.spaces.find(x => x.id === id), tabs = tabsOf(id), idle = tabs.filter(a => a.tab === 'claude' && a.status === 'idle');
   const fresh = tabs.some(unseen), last = tabs.filter(a => a.tab === 'claude').sort((a, b) => b.since - a.since)[0], muted = load('muted', []).includes(id), pin = opts.pinned.includes(id);
   menu(e, [
-    ...agentItems(k => { selectSpace(id); openTab('claude', '', k); }).map(([t, go]) => [tr`${t} 탭 열기`, go]), [tr('터미널 탭 열기'), () => { selectSpace(id); openTab('shell'); }], '-',
+    ...agentItems(e, (k, m) => { selectSpace(id); openTab('claude', '', k, m); }, ''), [tr('터미널 탭 열기'), () => { selectSpace(id); openTab('shell'); }], '-',
     idle.length > 0 && [tr`에이전트 재우기${idle.length > 1 ? tr` (${idle.length}개)` : ''}`, () => sleepAll(idle)],
     last && [fresh ? tr('읽음으로 표시') : tr('읽지 않음으로 표시'), () => { if (fresh) tabs.forEach(a => mark(a.id, { read: true })); else mark(last.id, { read: false }); refresh(); }],
     [muted ? tr('알림 켜기') : tr('이 worktree 알림 끄기'), () => { store('muted', muted ? load('muted', []).filter(k => k !== id) : [...load('muted', []).filter(k => st.spaces.some(x => x.id === k)), id]); setNotify(); refresh(); }],
@@ -1189,6 +1218,5 @@ Object.assign(H, load('history', {}));
 if (st.view === 'sessions' && st.panelOpen) loadSessions();
 refresh();
 connect();
-loadAgents(true);
 main.focus();
 if (sessionStorage.settings) { delete sessionStorage.settings; openSettings(); }
