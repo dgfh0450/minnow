@@ -1,12 +1,12 @@
-# minnow
+# minnow guide
 
-[한국어](README.md) | English
+[한국어](guide.md) | English
 
-A lightweight desktop app that runs several Claude Code, Codex, and Antigravity agents in a background daemon and lets you switch between them in one window. The layout follows Orca.
+The details behind the [README](../README.md).
 
 ## Install
 
-**Windows** (64-bit, 10 or later): run `minnow-<version>-setup.exe`. It installs to `%LOCALAPPDATA%\Programs\minnow` without administrator rights and adds a Start menu entry. To update, install the new version over the old one. Running Claude sessions don't end. Open the window again afterwards and the daemon moves to the new version. If no tabs are running it switches right away. Otherwise it asks whether to switch now or when work finishes. Agents are resumed after the switch. Remove it from the app list in Windows Settings. Your settings and history (`~/.minnow`) are kept. To use it without installing, unpack the zip.
+**Windows** (64-bit, 10 or later): download `minnow-<version>-setup.exe` from [Releases](https://github.com/dgfh0450/minnow/releases) and run it. It installs to `%LOCALAPPDATA%\Programs\minnow` without administrator rights and adds a Start menu entry. To update, install the new version over the old one. Running Claude sessions don't end. Open the window again afterwards and the daemon moves to the new version. If no tabs are running it switches right away. Otherwise it asks whether to switch now or when work finishes. Agents are resumed after the switch. Remove it from the app list in Windows Settings. Your settings and history (`~/.minnow`) are kept. To use it without installing, unpack the zip.
 
 **Mac**: open the dmg made by `scripts/bundle-mac.sh` and move `minnow.app` to the Applications folder.
 
@@ -27,7 +27,7 @@ You don't need Node or Zig. The build downloads the official prebuilt libghostty
 If you move the programs, keep `minnow` and `minnow-app` in the same folder. On Windows, move `conpty.dll` and `OpenConsole.exe` with them.
 Without those two files, everything works except images inside the terminal.
 
-To make the distribution files, run `python scripts/package-windows.py` on Windows (needs NSIS) or `scripts/bundle-mac.sh` on a Mac. They are written to `dist`.
+To make the distribution files, build with `python scripts/build-release.py` and run `python scripts/package-windows.py` on Windows (needs NSIS) or `scripts/bundle-mac.sh` on a Mac. They are written to `dist`.
 
 On a Mac, build `target/release/minnow.app` with `scripts/bundle-mac.sh` and open that. macOS notifications only appear for an app that is bundled and signed this way (no developer certificate is needed).
 
@@ -93,7 +93,7 @@ The first time you open the app, it finds the agents installed on your computer 
 
 Choose an agent from the `+` next to the tabs, the `+` on a card in the left list, or the card's right-click menu. The models you selected appear directly in the menu, and `›` shows all of them. The new workspace dialog also lets you pick the agent and model.
 
-| | Claude Code | Codex (preview) | Antigravity (preview) |
+| | Claude Code | Codex | Antigravity |
 |---|---|---|---|
 | Status, notifications, instructions and messages, resume | Yes | Yes | Yes |
 | Choosing a model | Yes | Yes | Yes |
@@ -186,7 +186,7 @@ State and settings are in `~/.minnow` (change it with `MINNOW_HOME`). Global set
 
 The code contains Korean, and `locales/en.json` maps each Korean text to English. Long texts are written as `@name` and kept in `locales/ko.json` and `locales/en.json`. The Windows installer uses `locales/setup.json`.
 After changing any text, run `python scripts/check-locales.py`. It finds missing, unused, and mismatched translations.
-Documents are kept in both languages too: `README.md` and `README.en.md`, `CHANGELOG.md` and `CHANGELOG.en.md`.
+Documents are kept in both languages too: `README.md` (English) and `README.ko.md` (Korean), `CHANGELOG.en.md` (English) and `CHANGELOG.md` (Korean).
 
 ## App icon
 
