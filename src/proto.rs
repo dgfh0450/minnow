@@ -1,5 +1,6 @@
 //! 데몬과 GUI/CLI/hook이 주고받는 한 줄 JSON.
 use std::{
+    collections::BTreeMap,
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
@@ -10,7 +11,7 @@ use interprocess::local_socket::Stream;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::{github::Pr, term::Frame};
+use crate::{agents::Cli, github::Pr, term::Frame};
 
 pub const USER: &str = "user";
 
@@ -59,6 +60,7 @@ impl Status {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tab {
+    /// 에이전트 탭. 어떤 프로그램인지는 `AgentInfo::cli`에 있다.
     #[default]
     Claude,
     Shell,
@@ -197,6 +199,8 @@ pub struct AgentInfo {
     /// 지금 세션이 쓰는 모델.
     #[serde(default)]
     pub using: Option<String>,
+    #[serde(default)]
+    pub cli: Cli,
 }
 
 impl AgentInfo {
@@ -266,6 +270,9 @@ pub struct NewAgent {
     /// 창에서 만들었는지.
     #[serde(default)]
     pub gui: bool,
+    /// None이면 설정의 기본 에이전트.
+    #[serde(default)]
+    pub agent: Option<Cli>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -285,6 +292,18 @@ pub struct HookEvent {
     /// UserPromptSubmit의 앞부분.
     #[serde(default)]
     pub prompt: Option<String>,
+}
+
+/// 에이전트 프로그램마다 따로 두는 설정.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentConf {
+    /// 쓰지 않기로 했는지.
+    pub off: bool,
+    /// 비우면 그 프로그램의 기본 모델.
+    pub model: String,
+    /// 실행할 때 덧붙일 인자.
+    pub args: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -313,6 +332,10 @@ pub struct Config {
     pub check_ci: bool,
     pub check_review: bool,
     pub check_conflict: bool,
+    pub default_agent: Cli,
+    /// 처음 켤 때 쓸 에이전트를 골랐는지.
+    pub agents_chosen: bool,
+    pub agents: BTreeMap<Cli, AgentConf>,
 }
 
 impl Default for Config {
@@ -332,6 +355,9 @@ impl Default for Config {
             check_ci: false,
             check_review: false,
             check_conflict: false,
+            default_agent: Cli::Claude,
+            agents_chosen: false,
+            agents: BTreeMap::new(),
         }
     }
 }
@@ -383,6 +409,8 @@ pub enum Op {
     Inbox { mark_read: bool },
     /// 사용자가 받은 메시지를 골라 표시를 바꾸거나 지운다.
     Mail { ids: Vec<u64>, set: Mark },
+    /// 이 PC에 깔린 에이전트와 고를 수 있는 모델.
+    Agents,
     /// 탭마다 속한 프로세스. 부모가 먼저 끝난 것도 들어 있다.
     Pids,
     RemoveWorktree { cwd: PathBuf, target: String, force: bool },

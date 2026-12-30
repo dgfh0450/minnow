@@ -1,6 +1,7 @@
 //! 데몬, CLI, GUI가 함께 쓰는 코드.
 #[macro_use]
 pub mod lang;
+pub mod agents;
 pub mod cleanup;
 pub mod daemon;
 pub mod files;

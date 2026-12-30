@@ -81,14 +81,14 @@ async function startTasks(list) {
   const jump = list.length === 1;
   list = list.filter(({ root, i }) => !spaceFor(root, i) && !T.making.has(taskKey(root, i)));
   if (!list.length) return;
-  if (!jump && !await ask(tr`워크트리 ${list.length}개를 만들까요?`, tr`${list.map(({ root, i }) => `${folderName(root)} #${i.number} ${i.title}`).join('\n')}\n\nClaude ${list.length}개가 바로 시작합니다. 하나에 메모리를 약 300MB 씁니다.`, tr`${list.length}개 만들기`)) return;
+  if (!jump && !await ask(tr`워크트리 ${list.length}개를 만들까요?`, tr`${list.map(({ root, i }) => `${folderName(root)} #${i.number} ${i.title}`).join('\n')}\n\n${CLIS[mainCli()].name} ${list.length}개가 바로 시작합니다. 하나에 메모리를 약 300MB 씁니다.`, tr`${list.length}개 만들기`)) return;
   for (const { root, i } of list) T.making.set(taskKey(root, i), { at: Date.now() });
   drawPage();
   const fine = new Map();
   for (const { root, i } of list) {
     const key = taskKey(root, i);
     if (!fine.has(root)) fine.set(root, await ensureProject(root) ? await skipSetup(root) : null);
-    const v = fine.get(root) !== null && await act('new', { ...NEW, cwd: root, worktree: true, issue: i.pr ? null : i.number, pr: i.pr ? i.number : null, skip_setup: fine.get(root) });
+    const v = fine.get(root) !== null && await act('new', { ...NEW, agent: mainCli(), cwd: root, worktree: true, issue: i.pr ? null : i.number, pr: i.pr ? i.number : null, skip_setup: fine.get(root) });
     if (!v) { T.making.delete(key); continue; }
     T.making.set(key, { at: Date.now(), id: v.id });
     T.sel.delete(key);
@@ -134,7 +134,7 @@ const idPill = i => h(`span.id-pill.${i.draft ? 'draft' : i.state}`, { title: `$
 function taskButton(root, i) {
   const x = spaceFor(root, i), busy = T.making.has(taskKey(root, i));
   if (x) { const top = urgent(tabsOf(x.id)); return h('button.btn.start.go', { title: x.title, onclick: e => { e.stopPropagation(); selectSpace(x.id); } }, top && h(`span.dot.${top.status}`, { title: LABEL[top.status] }), tr('열기'), icon('arrow')); }
-  return h('button.btn.start', { disabled: busy, title: tr('워크트리를 만들고 Claude를 시작합니다'), onclick: e => { e.stopPropagation(); startTasks([{ root, i }]); } }, busy ? tr('만드는 중') : [tr('시작'), icon('arrow')]);
+  return h('button.btn.start', { disabled: busy, title: tr`워크트리를 만들고 ${CLIS[mainCli()].name}를 시작합니다`, onclick: e => { e.stopPropagation(); startTasks([{ root, i }]); } }, busy ? tr('만드는 중') : [tr('시작'), icon('arrow')]);
 }
 const taskMenu = (e, r, i) => menu(e, [
   spaceFor(r, i) ? [tr('워크스페이스 열기'), () => selectSpace(spaceFor(r, i).id)] : [tr('워크트리 만들기'), () => startTasks([{ root: r, i }])],

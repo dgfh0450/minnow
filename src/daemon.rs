@@ -17,9 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
+    agents::{self, Cli},
     git, github, platform, sessions, setup,
     proto::*,
-    status::Detector,
+    status::{self, Detector, Report, Signal},
     term::{self, Term},
     workspace::{self, PREFIX},
 };
@@ -92,6 +93,8 @@ struct Agent {
     osc: String,
     /// 셋업 스크립트가 끝나기를 기다리는 쪽에 성공했는지 알린다.
     done: Option<mpsc::Sender<bool>>,
+    /// 이번 실행을 시작한 시각. 대화 기록에서 이 탭의 것을 찾을 때 쓴다.
+    launched_at: u64,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -307,6 +310,7 @@ impl Agent {
             session_model: None,
             osc: String::new(),
             done: None,
+            launched_at: 0,
         }
     }
 
@@ -411,6 +415,10 @@ impl Daemon {
             a.det.tick(dialog, now);
             changed |= a.sync_status();
             let id = a.info.id.clone();
+            if a.info.cli.reports() && a.info.status == Status::Starting && now - a.info.since > 20_000 && a.info.note.is_none() {
+                a.info.note = Some(tr!("{0}가 상태를 알려 주지 않습니다. 최신 버전인지 확인하세요. 직접 입력해 쓸 수는 있습니다.", a.info.cli.title()));
+                changed = true;
+            }
 
             // 보낸 메시지가 제출됐는지는 UserPromptSubmit hook이 알려 준다.
             if let Some((msg, at, retried)) = a.sending {
@@ -436,14 +444,22 @@ impl Daemon {
                 s.messages[mi].delivery = Delivery::Sending;
                 let a = &mut s.agents[i];
                 a.sending = Some((msg, now, false));
-                for out in [
-                    Out::Bytes(head.into_bytes()),
-                    Out::Bytes(b"\n".to_vec()),
-                    Out::Pause(150),
-                    Out::Bytes(paste(&body)),
-                    Out::Pause(300),
-                    Out::Bytes(b"\r".to_vec()),
-                ] {
+                let list = if a.info.cli.reports() {
+                    let text = format!("{head}\n{body}");
+                    // 여러 줄은 펼쳐서 그리는 동안 Enter를 놓칠 수 있다.
+                    let settle = 300 + 45 * text.lines().count().min(60) as u64;
+                    vec![Out::Bytes(paste(&text)), Out::Pause(settle), Out::Bytes(b"\r".to_vec())]
+                } else {
+                    vec![
+                        Out::Bytes(head.into_bytes()),
+                        Out::Bytes(b"\n".to_vec()),
+                        Out::Pause(150),
+                        Out::Bytes(paste(&body)),
+                        Out::Pause(300),
+                        Out::Bytes(b"\r".to_vec()),
+                    ]
+                };
+                for out in list {
                     let _ = a.send(out);
                 }
                 changed = true;
@@ -647,6 +663,24 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
         bail!("{}", t!("에이전트는 --mcp none만 쓸 수 있음"));
     }
     check_mcp(n.mcp.as_deref())?;
+    let config = d.lock().config.clone();
+    let cli = if n.resume.is_some() { Cli::Claude } else { n.agent.unwrap_or_else(|| default_cli(&config)) };
+    let conf = agents::conf(&config.agents, cli);
+    if n.tab == Tab::Claude {
+        if conf.off && n.resume.is_none() {
+            bail!("{}", tr!("설정에서 쓰지 않기로 한 에이전트: {0}", cli.title()));
+        }
+        if cli.reports() {
+            if n.permission_mode.is_some() || n.mcp.is_some() || n.plugins.is_some() {
+                bail!("{}", t!("--permission-mode, --mcp, --plugins는 Claude에만 쓸 수 있음"));
+            }
+            if cli.find().is_none() {
+                bail!("{}", tr!("이 PC에서 찾지 못한 에이전트: {0}", cli.title()));
+            }
+        }
+        n.model = n.model.filter(|m| !m.trim().is_empty()).or(Some(conf.model).filter(|m| !m.is_empty()));
+        n.model.as_deref().map(agents::check_model).transpose()?;
+    }
     if let Some(r) = &n.resume {
         if from.is_some() || n.tab != Tab::Claude || n.worktree || !blank(&n.task) || !sessions::valid_id(r) {
             bail!("{}", t!("이 대화는 이어서 열 수 없음"));
@@ -687,7 +721,7 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
             named: given.is_some() && !n.gui,
             title: n.task.as_deref().filter(|_| !shell).and_then(sessions::title_from),
             using: None,
-            name: given.unwrap_or_else(|| if shell { t!("터미널") } else { "claude" }.into()),
+            name: given.unwrap_or_else(|| if shell { t!("터미널") } else { cli.id() }.into()),
             tab: n.tab,
             space: space.clone(),
             cwd: n.cwd.clone(),
@@ -708,6 +742,7 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
             mcp: n.mcp.clone(),
             plugins: n.plugins.clone(),
             pid: None,
+            cli,
         }));
         if let (false, Some(task)) = (shell || blank(&n.task), n.task.clone()) {
             let body = if n.worker { format!("{task}\n\n{}", worker_rules()) } else { task };
@@ -835,8 +870,11 @@ fn choose_name(d: &D, id: &str, space: &str, n: &NewAgent) -> Result<Naming> {
         return Ok(Naming::new(title, branch, false));
     }
     if let Some(task) = n.task.as_deref().filter(|t| !t.trim().is_empty()) {
-        match workspace::suggest_name(task, &d.home) {
+        // 이름 짓기는 Claude가 한다. 쓰지 않기로 했으면 부르지 않는다.
+        let off = agents::conf(&d.lock().config.agents, Cli::Claude).off;
+        match if off { Err(anyhow::anyhow!("off")) } else { workspace::suggest_name(task, &d.home) } {
             Ok(w) => return Ok(Naming::new(w.title, w.branch, false)),
+            Err(_) if off => {}
             Err(e) => eprintln!("{}", tr!("이름 짓기 실패, 임시 이름을 씀: {0}", format!("{:#}", e))),
         }
         let line = text_only(task.trim().lines().next().unwrap_or_default());
@@ -907,7 +945,7 @@ fn prepare(d: &D, id: &str, n: &NewAgent) -> Result<()> {
         if project.setup_wait {
             d.update(|s| s.find(id).map(|a| a.info.note = Some(t!("셋업 스크립트 실행 중").into())))?;
             if !done.recv().unwrap_or(false) {
-                bail!("{}", t!("셋업 스크립트가 끝나지 않았습니다. 셋업 탭에서 출력을 보고 다시 실행하거나, 이대로 Claude를 열 수 있습니다."));
+                bail!("{}", t!("셋업 스크립트가 끝나지 않았습니다. 셋업 탭에서 출력을 보고 다시 실행하거나, 이대로 에이전트를 열 수 있습니다."));
             }
         }
     }
@@ -985,7 +1023,111 @@ fn claude_args(d: &D, cmd: &mut CommandBuilder, info: &AgentInfo, run: u64, conf
     if let Some(m) = &info.permission_mode {
         cmd.args(["--permission-mode", m]);
     }
+    cmd.args(agents::split_args(&agents::conf(&config.agents, Cli::Claude).args)?);
     Ok(())
+}
+
+/// 설정한 기본 에이전트. 꺼 두었으면 켜 둔 것 중 첫 번째.
+fn default_cli(c: &Config) -> Cli {
+    let on = |x: &Cli| !agents::conf(&c.agents, *x).off;
+    Some(c.default_agent).filter(on).or_else(|| Cli::ALL.into_iter().find(on)).unwrap_or(c.default_agent)
+}
+
+/// Claude가 아닌 에이전트의 인자. 전역 설정은 고치지 않는다.
+fn other_args(cmd: &mut CommandBuilder, info: &AgentInfo, run: u64, config: &Config, program: &Path) -> Result<()> {
+    cmd.env("MINNOW_AGENT", &info.id);
+    cmd.env("MINNOW_RUN", run.to_string());
+    // 배치 파일(npm 설치)에는 따옴표가 든 인자를 안전하게 넘길 수 없다.
+    let script = program.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    let note = (info.cli == Cli::Codex && !script && !agents::codex_has_instructions()).then_some(SYSTEM_PROMPT);
+    let resume = info.session_id.as_deref().filter(|_| info.resumable);
+    let extra = agents::split_args(&agents::conf(&config.agents, info.cli).args)?;
+    cmd.args(info.cli.args(info.model.as_deref(), resume, note, &extra));
+    Ok(())
+}
+
+/// 상태 신호로 알 수 있는 것을 반영한다. Claude의 `on_hook`에 해당한다.
+fn on_report(d: &D, s: &mut State, id: &str, r: &Report) {
+    let Ok(a) = s.find(id) else { return };
+    let was = a.info.status;
+    a.det.report(r, now_ms());
+    if !a.sync_status() {
+        return;
+    }
+    let busy = |x| matches!(x, Status::Working | Status::NeedsApproval);
+    match a.info.status {
+        Status::Working if !busy(was) => {
+            (a.draft, a.stuck, a.info.note, a.info.last_message) = (false, false, None, None);
+            let run = a.run;
+            if let Some((msg, ..)) = a.sending.take()
+                && let Some(m) = s.messages.iter_mut().find(|m| m.id == msg)
+            {
+                m.delivery = Delivery::Delivered;
+            }
+            find_session(d, id, run);
+        }
+        Status::Idle => {
+            a.info.note = (r.state == "error").then(|| r.msg.clone().unwrap_or_else(|| t!("오류로 멈춤").into()));
+            if busy(was) && r.state == "done" {
+                a.info.last_message = r.msg.clone();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 이 탭이 쓰는 대화를 그 프로그램의 기록에서 찾는다. 기록이 늦게 써질 수 있어 몇 번 본다.
+fn find_session(d: &D, id: &str, run: u64) {
+    let (d, id) = (d.clone(), id.to_string());
+    thread::spawn(move || {
+        for wait in [1500, 4000, 10_000, 30_000] {
+            thread::sleep(Duration::from_millis(wait));
+            let Some((cli, cwd, since)) = d.lock().find(&id).ok().filter(|a| a.run == run).map(|a| (a.info.cli, a.info.cwd.clone(), a.launched_at)) else { return };
+            let found = cli.sessions_since(&cwd, since);
+            if found.is_empty() {
+                continue;
+            }
+            let mut s = d.lock();
+            let same = |a: &&Agent| a.info.id != id && a.info.cli == cli && a.info.cwd == cwd;
+            let claimed: Vec<String> = s.agents.iter().filter(same).filter_map(|a| a.info.session_id.clone()).collect();
+            let alone = !s.agents.iter().filter(same).any(|a| a.rt.is_some());
+            let (Some(f), Ok(a)) = (agents::pick(found, &claimed, alone), s.find(&id)) else { continue };
+            if a.run != run {
+                return;
+            }
+            if a.info.session_id.as_ref() != Some(&f.id) {
+                a.info.session_id = Some(f.id);
+                a.info.resumable = true;
+            }
+            let done = f.title.is_some();
+            // Codex는 대화 이름을 따로 짓는다. 다른 것은 첫 지시라 이미 있으면 그대로 둔다.
+            if done && (a.info.title.is_none() || cli == Cli::Codex) {
+                a.info.title = f.title;
+            }
+            s.touch();
+            drop(s);
+            d.changed.notify_all();
+            if done {
+                return;
+            }
+        }
+    });
+}
+
+/// 색을 묻는 말에 답하면 입력칸에 글자로 들어가는 프로그램이 있어 그 답만 뺀다.
+fn without_colors(reply: Vec<u8>) -> Vec<u8> {
+    let (mut out, mut at) = (Vec::with_capacity(reply.len()), 0);
+    while at < reply.len() {
+        let rest = &reply[at..];
+        if rest.starts_with(b"\x1b]10;") || rest.starts_with(b"\x1b]11;") || rest.starts_with(b"\x1b]4;") {
+            let end = (2..rest.len()).find(|&i| rest[i] == 7 || rest[i] == 0x1b).unwrap_or(rest.len() - 1);
+            at += end + if rest[end] == 0x1b { 2 } else { 1 };
+        } else {
+            out.push(rest[0]);
+            at += 1;
+        }
+    }
+    out
 }
 
 fn launch(d: &D, id: &str) -> Result<()> {
@@ -1005,6 +1147,12 @@ fn launch(d: &D, id: &str) -> Result<()> {
         (a.info.clone(), run, size, config)
     };
     let shell = info.tab != Tab::Claude;
+    let reports = !shell && info.cli.reports();
+    let program = match info.cli {
+        _ if shell => PathBuf::new(),
+        Cli::Claude => workspace::claude().into(),
+        cli => cli.find().with_context(|| tr!("이 PC에서 찾지 못한 에이전트: {0}", cli.title()))?,
+    };
     // env_clear가 지우지 않게 스크립트의 변수는 나중에 넣는다.
     let script = if info.setup { Some(setup_command(d, &info)?) } else { None };
     let mut cmd = if let Some(c) = &script {
@@ -1018,7 +1166,7 @@ fn launch(d: &D, id: &str) -> Result<()> {
         c.args(args);
         c
     } else {
-        CommandBuilder::new(workspace::claude())
+        CommandBuilder::new(&program)
     };
     cmd.env_clear();
     for (k, v) in env::vars_os() {
@@ -1040,13 +1188,16 @@ fn launch(d: &D, id: &str) -> Result<()> {
             cmd.env(k, v);
         }
     }
-    if !shell {
+    if reports {
+        other_args(&mut cmd, &info, run, &config, &program)?;
+    } else if !shell {
         claude_args(d, &mut cmd, &info, run, &config)?;
     }
     cmd.cwd(&info.cwd);
 
+    let started = now_ms();
     let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })?;
-    let mut child = pair.slave.spawn_command(cmd).context(t!("claude를 실행하지 못함"))?;
+    let mut child = pair.slave.spawn_command(cmd).with_context(|| tr!("실행하지 못함: {0}", if shell { t!("터미널") } else { info.cli.title() }))?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader()?;
     let mut writer = pair.master.take_writer()?;
@@ -1086,7 +1237,8 @@ fn launch(d: &D, id: &str) -> Result<()> {
             term,
             master: pair.master,
         });
-        a.det = Detector::new(if shell { Status::Running } else { Status::Starting }, now_ms());
+        a.det = if reports { Detector::reporting(Status::Starting, now_ms()) } else { Detector::new(if shell { Status::Running } else { Status::Starting }, now_ms()) };
+        a.launched_at = started;
         (a.draft, a.stuck, a.sending, a.background) = (false, false, None, false);
         (a.launching, a.used_at) = (false, now_ms());
         a.sync_status();
@@ -1109,15 +1261,26 @@ fn launch(d: &D, id: &str) -> Result<()> {
     let (d2, id2) = (d.clone(), id.to_string());
     thread::spawn(move || {
         let mut buf = [0u8; 16384];
+        let mut scanner = status::Scanner::default();
         {
             let _lock = d2.lock();
             term::init_thread();
         }
         while let Ok(n @ 1..) = reader.read(&mut buf) {
+            // Claude에게는 답하지 않는다. 답하면 제목의 상태 표시를 없앤다.
+            let signals = if reports { scanner.feed(&buf[..n]) } else { Vec::new() };
             let mut s = d2.lock();
             let Ok(a) = s.find(&id2) else { break };
             let Some(rt) = a.rt.as_mut().filter(|r| r.run == run) else { break };
-            let output = rt.term.write(&buf[..n]);
+            let mut output = rt.term.write(&buf[..n]);
+            if reports {
+                output.reply = without_colors(output.reply);
+                output.title = None;
+                // 뒤따르는 다른 질문의 답보다 먼저 가야 한다.
+                if signals.contains(&Signal::Query) {
+                    output.reply.splice(..0, status::OSC_REPLY.iter().copied());
+                }
+            }
             // ConPTY는 커서 위치 질의(ESC[6n)에 답을 받을 때까지 멈춰 있다.
             if !output.reply.is_empty() {
                 let _ = rt.out.send(Out::Bytes(output.reply));
@@ -1134,7 +1297,14 @@ fn launch(d: &D, id: &str) -> Result<()> {
                 }
             }
             a.screen_rev += 1;
-            let status_changed = a.sync_status();
+            let before = a.info.status;
+            for sig in &signals {
+                if let Signal::Report(r) = sig {
+                    on_report(&d2, &mut s, &id2, r);
+                }
+            }
+            let Ok(a) = s.find(&id2) else { break };
+            let status_changed = a.sync_status() || a.info.status != before;
             if status_changed {
                 s.touch();
             }
@@ -1385,7 +1555,15 @@ fn check_prs(d: &D, root: &Path, manual: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// 데몬이 꺼질 때 열려 있던 Claude를 이어서 연다. 하던 일은 다시 시작하지 않고 입력을 기다린다.
+fn on_off(v: &str) -> Result<bool> {
+    match v {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => bail!("{}", t!("on 또는 off로 적어야 함")),
+    }
+}
+
+/// 데몬이 꺼질 때 열려 있던 에이전트를 이어서 연다. 하던 일은 다시 시작하지 않고 입력을 기다린다.
 fn recover(d: &D, open: bool) -> Value {
     d.update(|s| {
         let (mut opened, mut missing) = (0, 0);
@@ -1685,12 +1863,29 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                             anyhow::ensure!((1..=100).contains(&n), "{}", t!("1에서 100 사이로 적어야 함"));
                             c.scrollback_mb = n;
                         }
+                        "default-agent" => c.default_agent = Cli::parse(&v)?,
+                        k if k.split('-').next().is_some_and(|x| Cli::ALL.iter().any(|c| c.id() == x)) => {
+                            let (name, what) = k.split_once('-').unwrap_or((k, ""));
+                            let mut x = agents::conf(&c.agents, Cli::parse(name)?);
+                            match what {
+                                "" => x.off = !on_off(&v)?,
+                                "model" => {
+                                    if !v.is_empty() {
+                                        agents::check_model(&v)?;
+                                    }
+                                    x.model = v;
+                                }
+                                "args" => {
+                                    agents::split_args(&v)?;
+                                    x.args = v;
+                                }
+                                _ => bail!("{}", tr!("모르는 설정: {0}", k)),
+                            }
+                            c.agents.insert(Cli::parse(name)?, x);
+                        }
+                        "agents-chosen" => c.agents_chosen = on_off(&v)?,
                         "check-merged" | "check-ci" | "check-review" | "check-conflict" | "keep-awake" | "restore-sessions" => {
-                            let on = match v.as_str() {
-                                "on" => true,
-                                "off" => false,
-                                _ => bail!("{}", t!("on 또는 off로 적어야 함")),
-                            };
+                            let on = on_off(&v)?;
                             match k.as_str() {
                                 "keep-awake" => c.keep_awake = on,
                                 "restore-sessions" => c.restore_sessions = on,
@@ -1833,6 +2028,7 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             });
             Value::Null
         }
+        Op::Agents => serde_json::to_value(agents::installed())?,
         Op::Pids => {
             let s = d.lock();
             let all: BTreeMap<&str, Vec<u32>> =

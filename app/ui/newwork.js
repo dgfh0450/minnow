@@ -138,9 +138,9 @@ async function newWork(from) {
     // 고르면 바로 만든다. 처음 쓰는 프로젝트는 worktree 위치를 먼저 확인받는다.
     if (!wait && info?.registered && !busy) form.requestSubmit(); else task.focus();
   } });
-  const task = h('textarea', { placeholder: tr('Claude에게 시킬 일. 이름을 비우면 이 내용을 보고 짓습니다.') });
+  const task = h('textarea', { placeholder: tr('에이전트에게 시킬 일. 이름을 비우면 이 내용을 보고 짓습니다.') });
   const where = h('input', { spellcheck: false }), whereRow = field(tr('worktree를 둘 폴더 (이 프로젝트에서 처음이라 한 번만 묻습니다)'), where);
-  const memo = h('input', { placeholder: tr('메모 작성') }), branch = h('input', { placeholder: tr('자동'), spellcheck: false });
+  const who = agentPick(), memo = h('input', { placeholder: tr('메모 작성') }), branch = h('input', { placeholder: tr('자동'), spellcheck: false });
   const base = h('input', { placeholder: tr('지금 커밋 (HEAD)'), spellcheck: false }), here = h('input', { type: 'checkbox', onchange: () => draw() });
   const hereRow = h('label.check', {}, here, tr('worktree를 만들지 않고 이 폴더에서 열기')), more = h('input', { type: 'checkbox' });
   const tree = [field(tr('브랜치'), branch), field(tr('다음에서 만들기'), base)], two = h('div.two', {}, tree), setupRow = h('div.field', {}); let setup = null;
@@ -172,7 +172,7 @@ async function newWork(from) {
   };
   const reset = () => { name.reset(); for (const el of [task, memo, branch]) el.value = ''; name.input.focus(); };
   const d = dialog(tr('새 작업'), [
-    field(tr('프로젝트'), pick), whereRow, nameRow, field(tr('지시'), task), setupRow,
+    field(tr('프로젝트'), pick), whereRow, nameRow, field(tr('지시'), task), h('div.field', {}, h('div', {}, tr('에이전트')), who.box), setupRow,
     h('details', {}, h('summary', {}, tr('고급')), h('div.body', {}, two, field(tr('메모'), memo), hereRow)),
   ], { ok: tr('워크트리 만들기'), extra: h('label.check.left', {}, more, tr('더 만들기')), submit: async () => {
     if (busy) return false;
@@ -186,7 +186,7 @@ async function newWork(from) {
         info.registered = true;
         draw();
       }
-      const v = await act('new', { ...NEW, cwd, worktree: wt, task: text(task), name: wt ? name.name() : null, issue: s?.issue ?? null, pr: s?.pr ?? null,
+      const v = await act('new', { ...NEW, ...who.value(), cwd, worktree: wt, task: text(task), name: wt ? name.name() : null, issue: s?.issue ?? null, pr: s?.pr ?? null,
         branch: wt ? s?.branch ?? (s ? null : text(branch)) : null, base: wt ? s?.base ?? text(base) : null, memo: wt ? text(memo) : null, skip_setup: setup?.skip() ?? false });
       if (!v) return false;
       if (more.checked) { toast(tr('만드는 중입니다')); reset(); return false; }

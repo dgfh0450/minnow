@@ -111,7 +111,7 @@ function agentLine(a) {
 /** 데몬이 꺼질 때 열려 있던 Claude를 모두 이어서 연다. 아니면 안내만 치운다. */
 async function recover(open) {
   const v = await act('recover', { open });
-  if (v?.missing) toast(tr`폴더가 없어 열지 못한 Claude가 ${v.missing}개 있습니다`, true);
+  if (v?.missing) toast(tr`폴더가 없어 열지 못한 에이전트가 ${v.missing}개 있습니다`, true);
 }
 
 function drawSide() {
@@ -129,7 +129,7 @@ function drawSide() {
         from: opts.group === 'project' ? null : project(x), issue: s.issue && x.issue,
         pr: s.pr && x.pr && { n: x.pr.number, title: x.pr.title, bad: x.pr.failed.length > 0 || x.pr.conflict, state: x.pr.state },
         shells: tabs.length - agents.length, shellMem: s.memory && shellMemory(x.id),
-        agents: listed.map(a => ({ id: a.id, tab: a.tab, status: a.status, name: nameOf(a), line: agentLine(a), model: shortModel(a.using || a.model), mem: s.memory && memoryOf(a.id) && size(memoryOf(a.id)), when: ago(a.since), bold: a.attention, on: a.id === currentTab()?.id && a.tab !== 'aux' && x.id === st.space && !st.board && !showsDoc() })) };
+        agents: listed.map(a => ({ id: a.id, tab: a.tab, cli: a.cli, status: a.status, name: nameOf(a), line: agentLine(a), model: shortModel(a.using || a.model), mem: s.memory && memoryOf(a.id) && size(memoryOf(a.id)), when: ago(a.since), bold: a.attention, on: a.id === currentTab()?.id && a.tab !== 'aux' && x.id === st.space && !st.board && !showsDoc() })) };
     }) }));
   const gone = [...new Set([...all.map(projectKey), ...st.projects.map(p => p.root)])].filter(k => opts.hidden.includes(k)).map(k => ({ key: k, name: folderName(k), calls: all.some(x => projectKey(x) === k && tabsOf(x.id).some(calls)) }));
   const lost = space() && !st.filter && hiddenBy(space()), n = filterCount();
@@ -140,12 +140,12 @@ function drawSide() {
       heads.length > 0 && !st.filter && iconButton(shut ? 'unfold-all' : 'fold-all', `${what} ${shut ? tr('펼치기') : tr('접기')}`, () => foldAll(heads.map(g => g.key), !shut), '.small'),
       h('span.options', {}, iconButton('sliders', n ? tr`워크스페이스 옵션 (필터 ${n}개 적용 중)` : tr('워크스페이스 옵션'), sideOptions, `.small${n ? '.on' : ''}`), n > 0 && h('span.count', {}, String(n))),
       iconButton('folder-plus', tr('프로젝트 추가'), addProjectMenu, '.small'), iconButton('plus', tr`새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
-    if (cut.length) out.push(h('div.lost.restore', { title: cut.map(a => `${st.spaces.find(x => x.id === a.space)?.title || ''} · ${nameOf(a)}`).join('\n') }, h('span', {}, tr`지난번에 열려 있던 Claude ${cut.length}개`), h('div.row', {},
+    if (cut.length) out.push(h('div.lost.restore', { title: cut.map(a => `${st.spaces.find(x => x.id === a.space)?.title || ''} · ${nameOf(a)}`).join('\n') }, h('span', {}, tr`지난번에 열려 있던 에이전트 ${cut.length}개`), h('div.row', {},
       h('button.btn.go', { onclick: () => recover(true) }, tr('모두 이어서 열기')), h('button.btn', { title: tr('탭은 남아 있어 나중에 하나씩 열 수 있습니다'), onclick: () => recover(false) }, tr('닫기')))));
     if (lost) out.push(h('div.lost', {}, tr('보고 있는 워크스페이스가 숨겨져 있습니다.'), h('button.seg', { onclick: () => { if (lost === 'project') showProject(projectKey(space())); else resetFilters(); } }, lost === 'project' ? tr('표시') : tr('필터 재설정'))));
     for (const g of data) {
       if (g.label) out.push(groupHead(g));
-      if (!g.folded) out.push(...g.spaces.map(x => card(x, g)), ...(g.project && !g.spaces.length ? [h('button.first', { onclick: () => newWork(g.key) }, icon('plus'), g.git ? tr('첫 작업 시작') : tr('이 폴더에서 Claude 열기'))] : []));
+      if (!g.folded) out.push(...g.spaces.map(x => card(x, g)), ...(g.project && !g.spaces.length ? [h('button.first', { onclick: () => newWork(g.key) }, icon('plus'), g.git ? tr('첫 작업 시작') : tr('이 폴더에서 에이전트 열기'))] : []));
     }
     if (!data.length) out.push(h('div.empty', {}, st.filter ? tr('맞는 워크스페이스가 없습니다') : !all.length ? [tr('아직 작업이 없습니다'), h('button.seg', { onclick: () => addProject().then(revealProject) }, tr('프로젝트 추가'))]
       : gone.length && !n ? tr('모든 프로젝트가 숨겨져 있습니다. 아래 목록을 펼쳐 프로젝트를 표시하세요.') : [tr('필터에 맞는 워크스페이스가 없습니다'), h('button.seg', { onclick: resetFilters }, tr('필터 재설정'))]));

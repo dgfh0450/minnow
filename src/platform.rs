@@ -492,21 +492,60 @@ pub fn open_outside(target: &str, reveal: bool) -> Result<()> {
 pub fn find_program(name: &str) -> PathBuf {
     #[cfg(windows)]
     if Path::new(name).extension().is_none() {
-        let dirs: Vec<PathBuf> = if name.contains(['/', '\\']) {
-            vec![PathBuf::new()]
-        } else {
-            env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect()
-        };
-        for dir in dirs {
-            for ext in ["exe", "cmd", "bat"] {
-                let path = dir.join(name).with_extension(ext);
-                if path.is_file() {
-                    return path;
-                }
-            }
+        let dirs = if name.contains(['/', '\\']) { vec![PathBuf::new()] } else { path_dirs() };
+        if let Some(p) = find_in(name, dirs) {
+            return p;
         }
     }
     name.into()
+}
+
+fn path_dirs() -> Vec<PathBuf> {
+    env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect()
+}
+
+fn find_in(name: &str, dirs: Vec<PathBuf>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let names = ["exe", "cmd", "bat"].map(|e| format!("{name}.{e}"));
+    #[cfg(unix)]
+    let names = [name.to_string()];
+    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+}
+
+/// PATH, 데몬이 켜진 뒤에 바뀐 PATH, `more` 순서로 찾는다.
+pub fn find_installed(name: &str, more: Vec<PathBuf>) -> Option<PathBuf> {
+    find_in(name, path_dirs()).or_else(|| find_in(name, saved_path())).or_else(|| find_in(name, more))
+}
+
+/// 레지스트리에 저장된 PATH. 설치 프로그램이 여기에 더한다.
+#[cfg(windows)]
+fn saved_path() -> Vec<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let read = |root: HKEY, key: &str| -> Option<std::ffi::OsString> {
+        let mut buf = vec![0u16; 32768];
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: 이름은 0으로 끝나고, size는 buf의 바이트 수다. %...%는 펼쳐서 준다.
+        let e = unsafe {
+            RegGetValueW(root, wide(key).as_ptr(), wide("Path").as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut size)
+        };
+        let n = (size as usize / 2).saturating_sub(1);
+        (e == 0).then(|| std::ffi::OsString::from_wide(&buf[..n]))
+    };
+    [
+        read(HKEY_CURRENT_USER, "Environment"),
+        read(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|p| env::split_paths(&p).collect::<Vec<_>>())
+    .collect()
+}
+
+#[cfg(unix)]
+fn saved_path() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// 터미널 탭에서 띄울 셸.

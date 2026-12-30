@@ -2,7 +2,7 @@
 
 [한국어](README.md) | English
 
-A lightweight desktop app that runs several Claude Code agents in a background daemon and lets you switch between them in one window. The layout follows Orca.
+A lightweight desktop app that runs several Claude Code, Codex, and Antigravity agents in a background daemon and lets you switch between them in one window. The layout follows Orca.
 
 ## Install
 
@@ -10,7 +10,7 @@ A lightweight desktop app that runs several Claude Code agents in a background d
 
 **Mac**: open the dmg made by `scripts/bundle-mac.sh` and move `minnow.app` to the Applications folder.
 
-The app isn't signed, so a warning appears the first time you open it. On Windows choose "More info → Run anyway". On a Mac choose "Open Anyway" under "Privacy & Security" in System Settings. Git and Claude Code must be installed, and the GitHub features need `gh`.
+The app isn't signed, so a warning appears the first time you open it. On Windows choose "More info → Run anyway". On a Mac choose "Open Anyway" under "Privacy & Security" in System Settings. Git and at least one agent (Claude Code, Codex, or the Antigravity CLI) must be installed and signed in, and the GitHub features need `gh`.
 
 ## Language
 
@@ -87,6 +87,21 @@ Choose System, Dark, or Light under "Appearance" in Settings. Programs in the te
 
 Open "Clean up worktrees" from the dashboard or the workspace options. It lists merged or long-unused worktrees with their size so you can pick which to delete. If something would be lost, you are asked separately. It never calls `gh`.
 
+## Agents
+
+The first time you open the app, it finds the agents installed on your computer and asks which to use and which is the default. Later, turn them on or off and set a default model and extra arguments under "Agents" in Settings. You can also choose in the new workspace dialog and the `+` menu.
+
+| | Claude Code | Codex (preview) | Antigravity (preview) |
+|---|---|---|---|
+| Status, notifications, instructions and messages, resume | Yes | Yes | Yes |
+| Choosing a model | Yes | Yes | Yes |
+| Told about the commands for sharing work between agents | Yes | Yes | You need to tell it to read `minnow guide` |
+| Searching past conversations, choosing MCP servers and plugins | Yes | No | No |
+
+For Codex and Antigravity, the app reads the status signal they send to the terminal (OSC 7501), so you need a version that sends it. You answer the trust prompt for a new folder yourself, and no instructions are sent before that. If you open several of the same agent in one folder, "Resume" appears only when it is certain which conversation belongs to the tab. Global settings of these programs are never changed.
+
+Claude picks the names, so new worktrees get temporary names if you don't use Claude.
+
 ## Commands
 
 | Command | Action |
@@ -94,6 +109,8 @@ Open "Clean up worktrees" from the dashboard or the workspace options. It lists 
 | `minnow new ["instructions"]` | Start an agent in the current folder |
 | `minnow new -w ["instructions"]` | Start in a new worktree. The name and branch come from the instructions |
 | `minnow new --branch b` / `--issue 12` | New worktree with your own branch / from a GitHub issue |
+| `minnow new --agent codex --model <model>` | Choose the agent and model. Also works with `worker-start` |
+| `minnow agents` | Installed agents and the models you can pick |
 | `minnow ls` / `worker-read <id>` | List / status and screen |
 | `minnow send <id> "..."` | Message, delivered when the agent is idle |
 | `minnow worker-start [-w] "task"` | Hand out a task and receive a completion report |
@@ -129,6 +146,8 @@ Change them on the Settings page or with `minnow config`. These are the names us
 
 | Key | Default | Meaning |
 |---|---|---|
+| `default-agent` | claude | Agent used first for new tabs and new work: `claude`, `codex`, or `antigravity` |
+| `claude` `codex` `antigravity` | on | Whether to use it. Add `-model` or `-args` for its default model and extra arguments |
 | `max-builds` | 2 | How many `minnow run` commands and automatic installs run at once. 0 means no limit |
 | `image-mb` | 10 | Images kept per agent. 0 turns them off |
 | `scrollback-mb` | 2 | Past output kept per terminal (1 to 100), from the next tab you open |
@@ -153,12 +172,13 @@ The build limit works by telling agents to use `minnow run`, so builds an agent 
 - `files.rs` file list, content search (`git grep`), create, rename, delete
 - `usage.rs` memory and ports per tab, `project.rs` inspecting folders and cloning
 - `app/ui/settings.js` Settings page, `activity.js` Activity panel, `project.js` adding projects, `usage.js` memory and port lists
+- `agents.rs` and `app/ui/agents.js` finding agents, model lists, launch arguments, and the picker
 - `sessions.rs` reading and searching Claude conversations, tab titles
 - `lang.rs` and `app/ui/lang.js` display language, `locales/` translations
 - `platform.rs` OS-specific code, `vendor/conpty` Microsoft's newer ConPTY (MIT)
 - `spikes/` programs from the first verification step, `spikes/gui/cdp.py` a tool to drive and capture the GUI, `spikes/tui` the old TUI (not built)
 
-State and settings are in `~/.minnow` (change it with `MINNOW_HOME`). Claude's global settings are never changed.
+State and settings are in `~/.minnow` (change it with `MINNOW_HOME`). Global settings of the agents are never changed.
 
 ### Translations
 

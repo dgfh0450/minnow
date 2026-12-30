@@ -68,7 +68,7 @@ const pickOr = (k, label, desc, items, other, hint, words) => conf(k, label, des
     own && line(now in items ? '' : now, v => (v ? setConfig(k, v) : false), { hint, wide: true }));
 }, words);
 
-const SKIPS = { tab: [tr('실행 중인 Claude나 터미널 닫기'), tr('아직 실행 중인 탭을 닫기 전에 확인합니다.')], worktree: [tr('worktree 삭제'), tr('끄더라도 커밋하지 않은 변경처럼 잃는 것이 있으면 항상 묻습니다.')], file: [tr('파일을 휴지통으로 보내기'), tr('저장하지 않은 내용이 있거나 영구 삭제일 때는 항상 묻습니다.')] };
+const SKIPS = { tab: [tr('실행 중인 에이전트나 터미널 닫기'), tr('아직 실행 중인 탭을 닫기 전에 확인합니다.')], worktree: [tr('worktree 삭제'), tr('끄더라도 커밋하지 않은 변경처럼 잃는 것이 있으면 항상 묻습니다.')], file: [tr('파일을 휴지통으로 보내기'), tr('저장하지 않은 내용이 있거나 영구 삭제일 때는 항상 묻습니다.')] };
 
 function settingsPages() {
   const c = P.config, side = (k, label, items, desc = '') => ({ id: `side-${k}`, label, desc, words: tr('왼쪽 목록 사이드바 카드'), make: () => seg(opts[k], items, v => { if (k === 'sort' && v === 'manual' && !opts.spaceOrder.length) opts.spaceOrder = [...lastOrder]; setOpt(k, v); }) });
@@ -76,12 +76,13 @@ function settingsPages() {
   const pages = [
     { id: 'general', icon: 'gear', title: tr('일반'), desc: tr('언어, 절전 방지, 확인 창, 버전'), groups: [
       ['', [{ id: 'lang', label: tr('언어'), desc: tr('시스템은 OS의 언어를 따르고, 한국어가 아니면 영어로 보여 줍니다. 바꾸면 화면을 다시 그리며 에이전트는 계속 실행됩니다.'), words: 'language 언어 한국어 korean english 영어', make: () => seg(LANG_PICK, { system: tr('시스템'), ko: '한국어', en: 'English' }, pickLang) }]],
-      ['', [conf('keep-awake', tr('컴퓨터 절전 방지'), tr`Claude가 작업하는 동안 PC가 잠들지 않게 합니다. 창을 닫아도 동작하며 화면은 꺼질 수 있습니다. ${lid}`, v => sw(v, v => flag('keep-awake', v)), tr('잠자기 sleep awake caffeinate'))]],
-      [tr('시작할 때'), [conf('restore-sessions', tr('세션 자동 복구'), tr('데몬이 다시 켜지면 지난번에 열려 있던 Claude를 모두 이어서 엽니다. 하던 일을 스스로 계속하지는 않고 입력을 기다립니다. 꺼 두면 왼쪽 목록에서 묻습니다.'), v => sw(v, v => flag('restore-sessions', v)), tr('재부팅 이어서 열기 resume restore'))]],
+      ['', [conf('keep-awake', tr('컴퓨터 절전 방지'), tr`에이전트가 작업하는 동안 PC가 잠들지 않게 합니다. 창을 닫아도 동작하며 화면은 꺼질 수 있습니다. ${lid}`, v => sw(v, v => flag('keep-awake', v)), tr('잠자기 sleep awake caffeinate'))]],
+      [tr('시작할 때'), [conf('restore-sessions', tr('세션 자동 복구'), tr('데몬이 다시 켜지면 지난번에 열려 있던 에이전트를 모두 이어서 엽니다. 하던 일을 스스로 계속하지는 않고 입력을 기다립니다. 꺼 두면 왼쪽 목록에서 묻습니다.'), v => sw(v, v => flag('restore-sessions', v)), tr('재부팅 이어서 열기 resume restore'))]],
       [tr('확인@@제목'), Object.entries(SKIPS).map(([k, [label, desc]]) => ({ id: `ask-${k}`, label, desc, words: tr('다시 묻지 않기 확인 창'), make: () => sw(!load('skip', {})[k], v => store('skip', { ...load('skip', {}), [k]: !v })) }))],
       [tr('정보'), [{ id: 'version', label: tr('버전'), desc: st.old ? tr('데몬이 이전 버전입니다. 다시 켜면 새 기능을 모두 쓸 수 있습니다.') : tr('창과 데몬이 같은 버전입니다.'), words: tr('데몬 업데이트'), make: () => h('span.row', {}, h('span.dim', {}, `minnow ${myVersion || ''}`), st.old && h('button.btn', { onclick: restartDaemon }, tr('데몬 다시 켜기'))) }]]] },
-    { id: 'agents', group: tr('에이전트'), icon: 'claude', title: tr('에이전트'), desc: tr('새로 여는 Claude에 적용됩니다.'), groups: [
-      [tr('불러올 것'), [pickOr('mcp', tr('MCP 서버'), tr('적게 띄울수록 에이전트마다 메모리가 줄어듭니다.'), { all: tr('모두'), none: tr('없음') }, tr('파일'), tr('MCP 설정 파일의 전체 경로'), tr('메모리 mcp')),
+    { id: 'agents', group: tr('에이전트'), icon: 'claude', title: tr('에이전트'), desc: tr('쓸 에이전트와 모델, 동시 실행'), groups: [
+      ...agentGroups(),
+      [tr('Claude가 불러올 것'), [pickOr('mcp', tr('MCP 서버'), tr('적게 띄울수록 에이전트마다 메모리가 줄어듭니다.'), { all: tr('모두'), none: tr('없음') }, tr('파일'), tr('MCP 설정 파일의 전체 경로'), tr('메모리 mcp')),
         pickOr('plugins', tr('플러그인'), tr('쉼표로 나눠 쓸 것만 적을 수 있습니다.'), { all: tr('모두'), none: tr('없음') }, tr('고르기'), 'name@marketplace, …', 'plugin')]],
       [tr('동시 실행'), [number('max-running', tr('동시에 띄울 에이전트'), tr('넘으면 자리가 날 때까지 기다립니다. 0이면 제한하지 않습니다.'), tr('개'), tr('제한')), number('max-builds', tr('동시에 돌릴 빌드와 테스트'), tr('minnow run과 자동 설치에 적용됩니다. 0이면 제한하지 않습니다.'), tr('개'), tr('제한 build test')),
         number('sleep-minutes', tr('쉬는 에이전트 재우기'), tr('이만큼 쉬면 프로세스를 끝내 메모리를 돌려받고, 메시지가 오면 이어서 엽니다. 0이면 재우지 않습니다.'), tr('분'), tr('절전 메모리'))]]] },
@@ -135,7 +136,7 @@ function projectRows(root) {
     row('install', tr('자동 설치'), tr('새 worktree에서 잠금 파일에 맞는 설치 명령을 실행합니다.'), 'pnpm npm install', v => sw(v.install, on => set({ install: on }))),
     row('setup', tr('셋업 스크립트'), tr`새 worktree를 만들 때 그 폴더에서 자동 설치 다음에 실행합니다. 한 줄이라도 실패하면 멈춥니다. ${MAC ? 'sh' : 'cmd'} 문법이며, 첫 줄을 #!/usr/bin/env bash로 시작하면 ${MAC ? 'bash' : 'Git Bash'}로 실행합니다.\n쓸 수 있는 변수: MINNOW_ROOT(원래 저장소), MINNOW_WORKTREE, MINNOW_WORKSPACE_NAME`, tr('setup script 준비 명령 설정 스크립트'), v => area(v.setup || '', t => set({ setup: t }).then(ok => { if (ok !== false) drawSettings(); return ok; }), MAC ? 'cp "$MINNOW_ROOT/.env" .\npnpm install' : 'copy "%MINNOW_ROOT%\\.env" .\npnpm install')),
     row('setup-when', tr('셋업 스크립트 실행 시기'), tr('새 worktree를 만들 때의 기본 동작입니다. 만드는 창에서 바꿀 수 있고, 건너뛰면 자동 설치도 하지 않습니다.'), 'setup ask skip', v => later(v, () => seg(v.setup_when, { run: tr('항상 실행'), ask: tr('매번 묻기'), skip: tr('건너뛰기') }, k => { v.setup_when = k; set({ setup_when: k }); }))),
-    row('setup-wait', tr('셋업 스크립트가 끝난 뒤 Claude 시작'), tr('끄면 바로 시작하고, 스크립트는 옆 탭에서 함께 돕니다.'), 'setup wait', v => later(v, () => sw(v.setup_wait, on => set({ setup_wait: on })))),
+    row('setup-wait', tr('셋업 스크립트가 끝난 뒤 에이전트 시작'), tr('끄면 바로 시작하고, 스크립트는 옆 탭에서 함께 돕니다.'), 'setup wait', v => later(v, () => sw(v.setup_wait, on => set({ setup_wait: on })))),
   ]),
     { id: 'project-shown', label: tr('왼쪽 목록에 표시'), desc: tr('숨겨도 터미널과 에이전트는 계속 실행됩니다.'), words: tr('숨기기'), make: () => sw(!opts.hidden.includes(root), v => (v ? showProject(root) : setOpt('hidden', [...opts.hidden, root]))) }, drop,
   ];

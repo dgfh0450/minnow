@@ -23,7 +23,7 @@ TypeScript 코드의 포팅이 아니라 재구현이다.
 ## 정해진 것
 
 - Rust + Tauri 2 GUI. 화면은 번들러와 프레임워크 없이 HTML/CSS/JS로 만든다 (이 PC에 Node 없음)
-- Claude Code를 기본 에이전트로 지원 (이 PC의 PATH에 Codex는 없었음)
+- Claude Code를 기본 에이전트로 지원. 0.10.0부터 Codex와 Antigravity CLI도 지원한다
 - Windows와 Mac 크로스 플랫폼. Windows에서 먼저 개발하고 OS별 코드는 한 모듈에 모은다
 - 기존 `orca` CLI와 호환하지 않는다. 독립 데몬과 자체 CLI를 만든다
 - 사용자가 많이 쓰는 것: worktree, 여러 에이전트 동시 실행, orchestration
@@ -115,11 +115,15 @@ CLI ──┘                                        └── git worktree, 메
 - 커밋, 스테이지, 푸시 화면은 넣지 않는다. Claude에게 시킨다
 - 대기 중인 에이전트로 점프하는 기능은 넣지 않는다
 
-## 여러 에이전트 지원 (0.10.0 계획)
+## 여러 에이전트 지원 (0.10.0)
 
 - Claude Code에 더해 Codex(GPT)와 Antigravity CLI(`agy`, Gemini)를 지원한다. Orca를 참고한다
 - 처음 켤 때 PC에 깔린 것을 찾아 쓸 에이전트와 기본을 고르게 하고, 설정에서 바꾼다. 새 작업과 `+` 메뉴에서 에이전트와 모델을 고른다
 - 실제로 켜서 확인하기 전까지는 화면에 "시험 중"으로 표시한다
+- 실행 인자, 모델 목록, 세션 찾기는 `src/agents.rs`에 모은다. 두 프로그램의 전역 설정(`~/.codex`, `~/.gemini`)은 읽기만 한다
+- 상태는 hook이 아니라 OSC 7501(Program Status Protocol)로 안다. Antigravity는 `7501;?`에 답해야 보낸다. Claude에게는 답하지 않는다 (제목의 상태 표시를 없앤다)
+- 프로그램이 대기 중이라고 알리기 전에는 아무것도 붙여 넣지 않는다. 신뢰 확인 창을 대신 수락하게 되기 때문이다
+- 확인한 버전: Codex 0.180.0, Antigravity CLI 1.6.6. 신뢰를 수락한 뒤의 흐름은 시험용 프로그램으로만 확인했다
 
 ## worktree 이름 (확정)
 

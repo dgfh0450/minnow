@@ -37,6 +37,9 @@ struct NewArgs {
     base: Option<String>,
     #[arg(long, short)]
     name: Option<String>,
+    /// 띄울 에이전트: claude, codex, antigravity (기본: config의 default-agent)
+    #[arg(long, short)]
+    agent: Option<String>,
     #[arg(long)]
     model: Option<String>,
     /// claude --permission-mode 값
@@ -159,7 +162,8 @@ enum Cmd {
         send_ci: Option<String>,
     },
     /// 설정을 보거나 바꾼다: sleep-minutes, max-running, max-builds, image-mb, mcp, plugins, shell,
-    /// check-merged, check-ci, check-review, check-conflict
+    /// check-merged, check-ci, check-review, check-conflict, default-agent,
+    /// claude·codex·antigravity (on, off), 그 뒤에 -model이나 -args를 붙인 것
     Config { key: Option<String>, value: Option<String> },
     /// 표시 언어를 보거나 바꾼다: system, ko, en
     Lang { value: Option<String> },
@@ -168,6 +172,8 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
+    /// 이 PC에 깔린 에이전트와 고를 수 있는 모델
+    Agents,
     /// 데몬과 에이전트별 메모리 사용량 (하위 프로세스 포함)
     Mem,
     /// 탭에서 띄운 서버가 연 포트
@@ -295,6 +301,7 @@ fn new_op(a: NewArgs, task: Option<String>, worker: bool) -> Result<Op> {
     Ok(Op::New(NewAgent {
         cwd,
         tab: Tab::Claude,
+        agent: a.agent.as_deref().map(agents::Cli::parse).transpose()?,
         space: None,
         worktree: a.worktree,
         issue: a.issue,
@@ -402,7 +409,8 @@ fn run(cmd: Cmd) -> Result<()> {
                 let branch = spaces.iter().find(|x| x.id == a.space).and_then(|x| x.branch.as_ref());
                 let branch = branch.map(|b| format!(" [{b}]")).unwrap_or_default();
                 let note = a.note.as_ref().map(|n| format!("\n    {n}")).unwrap_or_default();
-                println!("{}  {}  {}{branch}  {}{role}{mail}{note}", a.id, a.status.label(), a.shown_name(), a.cwd.display());
+                let cli = if a.cli == agents::Cli::Claude { String::new() } else { format!("  {}", a.cli.title()) };
+                println!("{}{cli}  {}  {}{branch}  {}{role}{mail}{note}", a.id, a.status.label(), a.shown_name(), a.cwd.display());
             }
             return Ok(());
         }
@@ -413,6 +421,23 @@ fn run(cmd: Cmd) -> Result<()> {
             for (k, label) in [("note", t!("참고")), ("last_message", t!("마지막 답")), ("screen", t!("화면"))] {
                 if let Some(t) = v[k].as_str().filter(|t| !t.is_empty()) {
                     println!("--- {label}\n{t}");
+                }
+            }
+            return Ok(());
+        }
+        Cmd::Agents => {
+            let mut client = connect()?;
+            let list: Vec<agents::Installed> = client.get(Op::Agents)?;
+            let c: Config = client.get(Op::Config { set: None })?;
+            for x in list {
+                let state = match &x.path {
+                    None => t!("없음@@설치").to_string(),
+                    Some(_) if agents::conf(&c.agents, x.cli).off => t!("쓰지 않음").into(),
+                    Some(p) => p.display().to_string(),
+                };
+                println!("{:<12} {state}", x.cli.id());
+                for m in x.models {
+                    println!("             {}  {}", m.id, m.name);
                 }
             }
             return Ok(());
@@ -447,6 +472,11 @@ fn run(cmd: Cmd) -> Result<()> {
             println!("{}", tr!("keep-awake     {0}  (Claude가 일하는 동안 PC가 잠들지 않게 함)", on(c.keep_awake)));
             println!("{}", tr!("restore-sessions {0}  (데몬이 켜질 때 열려 있던 Claude를 이어서 엶)", on(c.restore_sessions)));
             println!("{}", tr!("check-merged   {0}  (PR 자동 확인. 모두 off면 gh를 스스로 부르지 않음)", on(c.check_merged)));
+            println!("{}", tr!("default-agent  {0}  (claude, codex, antigravity)", c.default_agent.id()));
+            for x in agents::Cli::ALL {
+                let a = agents::conf(&c.agents, x);
+                println!("{:<14} {}\n{:<14} {}\n{:<14} {}", x.id(), on(!a.off), format!("{}-model", x.id()), a.model, format!("{}-args", x.id()), a.args);
+            }
             println!("check-ci       {}\ncheck-review   {}\ncheck-conflict {}", on(c.check_ci), on(c.check_review), on(c.check_conflict));
             return Ok(());
         }

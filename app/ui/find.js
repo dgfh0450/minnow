@@ -65,7 +65,7 @@ class Finder {
     this.count.textContent = error || (!q ? '' : !hits.length ? tr('결과 없음') : `${this.at + 1}/${hits.length}${hits.length >= MAX_HITS ? '+' : ''}`);
     this.count.title = error;
     this.count.classList.toggle('bad', !!error);
-    this.note.hidden = !(f?.mouse && agent(this.owner)?.tab === 'claude' && text.rows.length <= rows && q);
+    this.note.hidden = !(f?.mouse && agent(this.owner)?.tab === 'claude' && cliOf(agent(this.owner)) === 'claude' && text.rows.length <= rows && q);
     this.show(text.rows, go);
   }
   step(by) {

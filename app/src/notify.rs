@@ -160,7 +160,7 @@ fn describe(a: &AgentInfo, spaces: &[Space]) -> Note {
         Some(m) => format!("{}: {m}", a.shown_name()),
         None => a.shown_name().to_string(),
     };
-    Note { tag: a.id.clone(), title: format!("{} - Claude {what}", cut(&place, 80)), body: cut(&body, 180) }
+    Note { tag: a.id.clone(), title: format!("{} - {} {what}", cut(&place, 80), a.cli.title()), body: cut(&body, 180) }
 }
 
 /// Markdown 기호와 줄바꿈을 걷어 낸 한 줄.

@@ -2,7 +2,7 @@
 
 한국어 | [English](README.en.md)
 
-Claude Code 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 전환하는 가벼운 데스크톱 앱. 화면 배치는 Orca를 따른다.
+Claude Code, Codex, Antigravity 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 전환하는 가벼운 데스크톱 앱. 화면 배치는 Orca를 따른다.
 
 ## 설치
 
@@ -10,7 +10,7 @@ Claude Code 여러 개를 백그라운드 데몬에서 돌리고 한 창에서 �
 
 **Mac**: `scripts/bundle-mac.sh`가 만든 dmg를 열어 `minnow.app`을 응용 프로그램 폴더로 옮긴다.
 
-서명하지 않은 앱이라 처음 켤 때 경고가 나온다. Windows는 "추가 정보 → 실행", Mac은 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누른다. Git과 Claude Code가 설치되어 있어야 하고, GitHub 기능에는 `gh`가 필요하다.
+서명하지 않은 앱이라 처음 켤 때 경고가 나온다. Windows는 "추가 정보 → 실행", Mac은 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누른다. Git과 쓸 에이전트(Claude Code, Codex, Antigravity CLI 중 하나 이상)가 설치되고 로그인되어 있어야 하고, GitHub 기능에는 `gh`가 필요하다.
 
 ## 언어
 
@@ -87,6 +87,21 @@ CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. �
 
 "worktree 정리"는 대시보드와 워크스페이스 옵션에서 연다. 병합됐거나 오래 안 쓴 worktree를 용량과 함께 보고 골라서 지운다. 잃는 것이 있으면 따로 묻고, `gh`는 부르지 않는다.
 
+## 에이전트
+
+처음 켜면 PC에 깔린 에이전트를 찾아 쓸 것과 기본을 고르게 한다. 나중에는 설정의 "에이전트"에서 켜고 끄고, 기본 모델과 추가 인자를 정한다. 새 작업 창과 `+` 메뉴에서도 고른다.
+
+| | Claude Code | Codex (시험 중) | Antigravity (시험 중) |
+|---|---|---|---|
+| 상태 표시, 알림, 지시와 메시지 전달, 이어서 열기 | 됨 | 됨 | 됨 |
+| 모델 고르기 | 됨 | 됨 | 됨 |
+| 에이전트끼리 일을 나누는 명령 안내 | 됨 | 됨 | 직접 `minnow guide`를 읽으라고 시켜야 함 |
+| 대화 기록 검색, MCP·플러그인 고르기 | 됨 | 안 됨 | 안 됨 |
+
+Codex와 Antigravity는 터미널로 보내는 상태 신호(OSC 7501)를 읽으므로, 이 신호를 보내는 버전이어야 한다. 처음 여는 폴더의 신뢰 확인은 직접 답해야 하고, 그 전에는 지시를 보내지 않는다. 같은 폴더에 같은 에이전트를 여러 개 열면 어느 대화인지 확실할 때만 "이어서 열기"가 나온다. 각 프로그램의 전역 설정은 고치지 않는다.
+
+이름 짓기는 Claude가 하므로, Claude를 쓰지 않으면 새 worktree에 임시 이름이 붙는다.
+
 ## 명령
 
 | 명령 | 하는 일 |
@@ -94,6 +109,8 @@ CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. �
 | `minnow new ["지시"]` | 현재 폴더에서 에이전트 시작 |
 | `minnow new -w ["지시"]` | 새 worktree에서 시작. 이름과 브랜치는 지시를 보고 정한다 |
 | `minnow new --branch b` / `--issue 12` | 브랜치를 직접 정해서 / GitHub 이슈로 새 worktree |
+| `minnow new --agent codex --model <모델>` | 에이전트와 모델을 골라서. `worker-start`에도 쓴다 |
+| `minnow agents` | 깔린 에이전트와 고를 수 있는 모델 |
 | `minnow ls` / `worker-read <id>` | 목록 / 상태와 화면 |
 | `minnow send <id> "..."` | 메시지. 대기 중이 되면 전달 |
 | `minnow worker-start [-w] "작업"` | 작업을 맡기고 완료 보고를 받음 |
@@ -130,6 +147,8 @@ CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. �
 
 | 키 | 기본값 | 뜻 |
 |---|---|---|
+| `default-agent` | claude | 새 탭과 새 작업에서 먼저 쓸 에이전트. `claude`, `codex`, `antigravity` |
+| `claude` `codex` `antigravity` | on | 쓸지 여부. 뒤에 `-model`이나 `-args`를 붙이면 기본 모델과 추가 인자 |
 | `max-builds` | 2 | `minnow run`과 자동 설치가 동시에 도는 수. 0이면 제한 없음 |
 | `image-mb` | 10 | 에이전트마다 보관할 이미지. 0이면 끔 |
 | `scrollback-mb` | 2 | 터미널마다 보관할 지난 출력(1~100). 새로 여는 탭부터 |
@@ -154,12 +173,13 @@ CSV, TSV와 엑셀(`xlsx`, `xlsm`, `xlsb`, `xls`), `ods`는 표로 열린다. �
 - `files.rs` 파일 목록, 내용 검색(`git grep`), 만들기·이름 바꾸기·지우기
 - `usage.rs` 탭별 메모리와 포트, `project.rs` 고른 폴더 살피기와 복제
 - `app/ui/settings.js` 설정 페이지, `activity.js` 활동 패널, `project.js` 프로젝트 추가, `usage.js` 메모리와 포트 목록
+- `agents.rs`와 `app/ui/agents.js` 에이전트 찾기, 모델 목록, 실행 인자, 고르는 화면
 - `sessions.rs` Claude 대화 기록 읽기와 검색, 탭 제목
 - `lang.rs`와 `app/ui/lang.js` 표시 언어, `locales/` 번역
 - `platform.rs` OS별 코드, `vendor/conpty` Microsoft의 새 ConPTY (MIT)
 - `spikes/` 1단계 검증 프로그램, `spikes/gui/cdp.py` GUI 조작·캡처 도구, `spikes/tui` 예전 TUI (빌드하지 않음)
 
-상태와 설정은 `~/.minnow`에 있다 (`MINNOW_HOME`으로 변경). Claude의 전역 설정은 고치지 않는다.
+상태와 설정은 `~/.minnow`에 있다 (`MINNOW_HOME`으로 변경). 에이전트의 전역 설정은 고치지 않는다.
 
 ### 번역
 

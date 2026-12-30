@@ -2,6 +2,24 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.10.0 (2026-12-30)
+
+Besides Claude, you can now use Codex (GPT) and the Antigravity CLI (Gemini). Update both the window and the daemon.
+
+- The first time you open the app, it finds the agents on your computer and asks which to use, which is the default, and which model each uses. For missing ones it opens installation instructions.
+- Choose the agent in the new workspace dialog and the `+` menu. The dialog also lets you pick the model.
+- Under "Agents" in Settings, turn each agent on or off and set its default model and extra arguments.
+- Codex and Antigravity support status, notifications, instructions and messages, resume, and automatic recovery. Their global settings are never changed.
+- Agents installed after the daemon started are found without restarting it.
+- Commands: added `minnow agents`, `--agent` for `new` and `worker-start`, and settings such as `default-agent` and `codex-model`.
+
+### Known limits
+
+- Codex and Antigravity are in preview. Installation, sign-in, and the status signal at the trust prompt were checked with the real programs. Sending instructions and resuming after that were checked with a test program that sends the same signals.
+- Searching past conversations and choosing MCP servers and plugins only work with Claude.
+- Claude names new worktrees. Without Claude they get temporary names.
+- Not run on a Mac. Only the type check passed.
+
 ## 0.9.0 (2026-12-30)
 
 The app is now available in English. Update both the window and the daemon.

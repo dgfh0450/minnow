@@ -27,7 +27,7 @@ const ICONS = {
   files: 'M8 3h7l4 4v10H8zM8 7H5v14h10v-4', branch: 'M7 5v14M7 5a1 1 0 1 0 0-.01M7 19a1 1 0 1 0 0 .01M17 7a1 1 0 1 0 0-.01M17 8c0 5-10 3-10 8',
   refresh: 'M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4L20 15M20 20v-5h-5',
   right: 'M9 6l6 6-6 6', down: 'M6 9l6 6 6-6', file: 'M7 3h7l4 4v14H7zM14 3v4h4', folder: 'M3 6h6l2 2h10v11H3z',
-  claude: 'M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', shell: 'M5 7l5 5-5 5M12 18h7',
+  claude: 'M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', codex: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM8.500 9.500l3 2.500-3 2.500M13 15h3', antigravity: 'M4 20C8.500 20 9 4 12 4s3.500 16 8 16M8.500 13.500h7', shell: 'M5 7l5 5-5 5M12 18h7',
   history: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 2', sliders: 'M4 6h8M17 6h3M4 12h3M12 12h8M4 18h10M19 18h1M14.5 4v4M9.5 10v4M16.5 16v4',
   issue: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1', pull: 'M6 8v13M6 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M18 16V9a3 3 0 0 0-3-3h-3M14 3.5L11.5 6 14 8.5M18 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',
   github: 'M9 19c-4 1.300-4-2-6-2.5M15 21v-3.5c0-1 .1-1.400-.5-2 2.800-.3 5.500-1.400 5.500-6a4.600 4.600 0 0 0-1.300-3.200 4.200 4.200 0 0 0-.1-3.200s-1.100-.3-3.5 1.300a12 12 0 0 0-6.200 0C6.500 2.800 5.400 3.100 5.400 3.100a4.200 4.200 0 0 0-.1 3.200A4.600 4.600 0 0 0 4 9.500c0 4.600 2.700 5.700 5.500 6-.6.6-.6 1.200-.5 2V21',
@@ -146,7 +146,7 @@ function send(op, args = {}) {
 const act = (op, args) => send(op, args).catch(e => { fail(e); return undefined; });
 const slow = (op, args = {}) => invoke('call_slow', { op: { op, ...args } });
 const NEW = { cwd: '', tab: 'claude', space: null, worktree: false, issue: null, branch: null, base: null, name: null, task: null,
-  model: null, permission_mode: null, mcp: null, plugins: null, worker: false, pr: null, resume: null, memo: null, skip_setup: false, gui: true };
+  model: null, permission_mode: null, mcp: null, plugins: null, worker: false, pr: null, resume: null, memo: null, skip_setup: false, gui: true, agent: null };
 
 function connect() {
   const out = new Channel();
@@ -195,7 +195,7 @@ window.__TAURI__.app.getVersion().then(v => { myVersion = v; });
 async function restartDaemon() {
   const busy = st.agents.filter(a => live(a) && a.status !== 'sleeping');
   const names = busy.map(a => `${nameOf(a)} (${LABEL[a.status]})`).join('\n');
-  if (!await ask(tr('데몬을 새 버전으로 다시 켤까요?'), `${busy.length ? tr`실행 중인 탭이 모두 끝납니다.\n\n${names}\n\nClaude 대화는 "이어서 열기"로 계속할 수 있지만, 하던 일과 터미널의 명령은 중단됩니다.` : tr('실행 중인 탭이 없습니다.')}`, tr('다시 켜기'), busy.length > 0)) return;
+  if (!await ask(tr('데몬을 새 버전으로 다시 켤까요?'), `${busy.length ? tr`실행 중인 탭이 모두 끝납니다.\n\n${names}\n\n대화는 "이어서 열기"로 계속할 수 있지만, 하던 일과 터미널의 명령은 중단됩니다.` : tr('실행 중인 탭이 없습니다.')}`, tr('다시 켜기'), busy.length > 0)) return;
   await act('shutdown', { force: true });
 }
 
@@ -329,9 +329,9 @@ function selectTab(id) {
 function step(list, now, by, go) {
   if (list.length) go(list[(Math.max(0, list.indexOf(now)) + by + list.length) % list.length]);
 }
-async function openTab(tab, cwd = '') {
+async function openTab(tab, cwd = '', cli = null) {
   if (!st.space) return newWork();
-  const v = await act('new', { ...NEW, space: st.space, tab, cwd });
+  const v = await act('new', { ...NEW, space: st.space, tab, cwd, agent: tab === 'claude' ? cli || mainCli() : null });
   if (!v) return;
   if (tab === 'aux') { st.auxOpen = true; store('auxOpen', true); setTimeout(() => aux.focus(), 300); } else st.want = v.id;
 }
@@ -346,7 +346,7 @@ function toggleAux() {
 }
 async function closeTab(a, sure = false) {
   if (live(a)) {
-    if (!sure && !await ask(tr`"${nameOf(a)}"을(를) 닫을까요?`, a.tab === 'claude' ? tr('실행 중인 Claude를 끝냅니다. 대화는 Claude Code에 남습니다.') : tr('실행 중인 명령도 함께 끝납니다.'), tr('닫기'), true, 'tab')) return;
+    if (!sure && !await ask(tr`"${nameOf(a)}"을(를) 닫을까요?`, a.tab === 'claude' ? tr`실행 중인 ${cliName(a)}를 끝냅니다. 대화 기록은 남습니다.` : tr('실행 중인 명령도 함께 끝납니다.'), tr('닫기'), true, 'tab')) return;
     if (await act('stop', { agent: a.id }) === undefined) return;
     // 끝난 뒤에야 목록에서 지울 수 있다.
     for (let i = 0; i < 50 && agent(a.id) && live(agent(a.id)); i++) await new Promise(r => setTimeout(r, 100));
@@ -432,8 +432,8 @@ function refresh() {
   drawStatus();
 }
 
-const kind = a => h(`span.kind${a.tab === 'claude' ? '' : '.shell'}`, { title: `${nameOf(a)}: ${LABEL[a.status]}` },
-  icon(a.tab === 'claude' ? 'claude' : 'shell'), h(`span.dot.${a.status}`));
+const kind = a => h(`span.kind.${a.tab === 'claude' ? cliOf(a) : 'shell'}`, { title: `${nameOf(a)}: ${LABEL[a.status]}` },
+  icon(a.tab === 'claude' ? cliOf(a) : 'shell'), h(`span.dot.${a.status}`));
 const urgent = list => [...list].sort((a, b) => URGENT.indexOf(a.status) - URGENT.indexOf(b.status))[0];
 
 function drawChrome() {
@@ -468,7 +468,7 @@ function drawTabs() {
   // 다른 worktree의 것이면 어디 것인지 작게 적는다.
   const from = x => (x && x.id !== st.space ? x.title : '');
   const docs = docsOf(st.space).map(d => ({ all: everywhere(d), from: everywhere(d) ? from(homeOf(d.path)) : '', id: d.id, kind: d.kind, title: d.title, path: d.path, pinned: d.pinned, fixed: d.fixed, dirty: d.kind === 'file' && unsaved(d) }));
-  const list = barOf(st.space).map(a => ({ all: everywhere(a), from: from(st.spaces.find(x => x.id === a.space)), id: a.id, name: nameOf(a), title: a.title, named: a.named, tab: a.tab, status: a.status, queued: a.queued, color: tabMarks[a.id]?.color, fixed: pinned(a) }));
+  const list = barOf(st.space).map(a => ({ all: everywhere(a), from: from(st.spaces.find(x => x.id === a.space)), id: a.id, name: nameOf(a), title: a.title, named: a.named, tab: a.tab, cli: a.cli, status: a.status, queued: a.queued, color: tabMarks[a.id]?.color, fixed: pinned(a) }));
   part($('tabs'), [list, docs, chosen, st.board, !!st.space], () => {
     if (st.board) return [h('div.tab.on', {}, h('span.title', {}, { tasks: tr('작업'), cleanup: tr('worktree 정리') }[st.board] || tr('대시보드')), iconButton('x', tr('닫기'), () => showPage(st.board), '.small'))];
     if (!st.space) return [];
@@ -496,7 +496,7 @@ function drawTabs() {
     queueMicrotask(() => { strip.scrollLeft = left; if (tabSeen !== chosen) $('tabs').querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabSeen = chosen; });
     return [shared, shared && h('i.tab-line'), strip,
       iconButton('plus', tr('새 탭'), e => menu(e, [
-        ['Claude', () => openTab('claude'), keyName('T')], [tr('터미널'), () => openTab('shell'), keyName('E')],
+        ...agentItems(k => openTab('claude', '', k)), [tr('터미널'), () => openTab('shell'), keyName('E')],
         !auxOf(st.space) && [tr('보조 터미널'), () => openTab('aux'), keyName('J')],
       ])),
     ];
@@ -510,13 +510,13 @@ function drawCenter() {
   // 화면이 없는 까닭과 다음에 할 일을 보여 준다.
   const blank = !a || !live(a) || a.status === 'sleeping' || a.status === 'preparing' || a.status === 'waiting';
   $('blank').hidden = !blank;
-  if (blank) part($('blank'), [a && nameOf(a), a?.id, a?.status, a?.note, setupTab(a)?.id, a?.last_message, a?.resumable, x?.id, x?.title, st.projects.length], () => {
+  if (blank) part($('blank'), [a && nameOf(a), a?.id, a?.status, a?.note, setupTab(a)?.id, a?.last_message, a?.resumable, x?.id, x?.title, st.projects.length, mainCli()], () => {
     if (!x && !st.projects.length) return [h('h2', {}, tr('아직 프로젝트가 없습니다')), h('p', {}, tr('내 PC의 폴더를 고르거나 외부 저장소를 복제해 시작하세요.')),
       h('button.btn.go', { onclick: () => addProject().then(revealProject) }, tr('프로젝트 추가'))];
-    if (!x) return [h('h2', {}, tr('아직 작업이 없습니다')), h('p', {}, tr('프로젝트를 골라 지시를 적으면 worktree와 Claude가 준비됩니다.')),
+    if (!x) return [h('h2', {}, tr('아직 작업이 없습니다')), h('p', {}, tr('프로젝트를 골라 지시를 적으면 worktree와 에이전트가 준비됩니다.')),
       h('button.btn.go', { onclick: () => newWork() }, tr('새 작업'))];
     if (!a) return [h('h2', {}, x.title), h('p', {}, x.path), h('div.row', {},
-      h('button.btn.go', { onclick: () => openTab('claude') }, tr('Claude 열기')), h('button.btn', { onclick: () => openTab('shell') }, tr('터미널 열기')))];
+      h('button.btn.go', { onclick: () => openTab('claude') }, tr`${CLIS[mainCli()].name} 열기`), h('button.btn', { onclick: () => openTab('shell') }, tr('터미널 열기')))];
     const script = setupTab(a);
     return [h('h2', {}, `${nameOf(a)} · ${LABEL[a.status]}`), a.note && h('pre', {}, a.note), script && h('button.btn', { onclick: () => selectSpace(script.space, script.id) }, tr('셋업 스크립트 출력 보기')), a.last_message && h('pre', {}, a.last_message),
       (!live(a) || a.status === 'sleeping') && h('div.row', {},
@@ -561,7 +561,7 @@ function drawBoard() {
   if ($('doc').querySelector('.tile:hover') && spaces.every(x => boardOrder.includes(x.id))) spaces.sort(byOrder(boardOrder, x => x.id));
   boardOrder = spaces.map(x => x.id);
   const list = spaces.map(x => ({ id: x.id, title: x.title, project: project(x), root: projectKey(x), state: stateOf(x), branch: x.branch, memo: x.memo, path: x.path, pr: prLine(x),
-    agents: st.agents.filter(a => a.space === x.id).sort((a, b) => URGENT.indexOf(a.status) - URGENT.indexOf(b.status)).map(a => ({ id: a.id, name: nameOf(a), tab: a.tab, status: a.status,
+    agents: st.agents.filter(a => a.space === x.id).sort((a, b) => URGENT.indexOf(a.status) - URGENT.indexOf(b.status)).map(a => ({ id: a.id, name: nameOf(a), tab: a.tab, cli: a.cli, status: a.status,
       when: ago(a.since), said: a.note || a.last_message })) }));
   const groups = board.group === 'project' ? roots.map(r => [folderName(r), list.filter(x => x.root === r), r])
     : board.group === 'state' ? STATUS_GROUPS.map(([k, t]) => [t, list.filter(x => x.state === k), k]) : [['', list, '']];
@@ -595,7 +595,7 @@ function drawStatus() {
     st.old && h('button.old', { title: tr('새 기능을 모두 쓰려면 데몬을 다시 켜야 합니다'), onclick: restartDaemon }, tr('데몬이 이전 버전입니다 · 다시 켜기')),
     h('span.fill', {}, about || '', a?.note && live(a) ? `  ${a.note}` : ''),
     ...counts.map(([s, n]) => h('span.item', {}, h(`span.dot.${s}`), `${LABEL[s]} ${n}`)),
-    st.awake && h('span.item', { title: tr('Claude가 작업하는 동안 PC가 잠들지 않게 하고 있습니다') }, icon('coffee'), tr('절전 방지 중')),
+    st.awake && h('span.item', { title: tr('에이전트가 작업하는 동안 PC가 잠들지 않게 하고 있습니다') }, icon('coffee'), tr('절전 방지 중')),
     h('button.item', { title: tr('워크스페이스가 연 포트'), onclick: portMenu }, icon('plug'), tr('포트')),
     memoryOn() && h('button.item', { title: tr('데몬과 탭의 메모리'), onclick: memoryMenu }, icon('chip'), U.data ? size(U.data.total) : tr('메모리')),
   ]);
@@ -823,7 +823,7 @@ const claudeTab = () => [currentTab(), ...tabsOf(st.space)].find(a => a?.tab ===
 function diffHead(d) {
   const to = claudeTab(), n = d.notes.size;
   return h('div.doc-head', {}, h('span.fill', {}, d.commit ? tr`커밋 ${d.commit.id.slice(0, 7)} · ${d.commit.author} · 줄을 누르면 메모를 달 수 있습니다` : tr('줄을 누르면 메모를 달 수 있습니다')),
-    h('button.btn.go', { disabled: !n || !to, onclick: () => sendNotes(d) }, !to ? tr('받을 Claude 탭이 없음') : n ? tr`메모 ${n}개 보내기` : tr('메모 없음')));
+    h('button.btn.go', { disabled: !n || !to, onclick: () => sendNotes(d) }, !to ? tr('받을 에이전트 탭이 없음') : n ? tr`메모 ${n}개 보내기` : tr('메모 없음')));
 }
 function diffSections(d) {
   const out = [];
@@ -961,8 +961,8 @@ function spaceMenu(e, id) {
   const x = st.spaces.find(x => x.id === id), tabs = tabsOf(id), idle = tabs.filter(a => a.tab === 'claude' && a.status === 'idle');
   const fresh = tabs.some(unseen), last = tabs.filter(a => a.tab === 'claude').sort((a, b) => b.since - a.since)[0], muted = load('muted', []).includes(id), pin = opts.pinned.includes(id);
   menu(e, [
-    [tr('Claude 탭 열기'), () => { selectSpace(id); openTab('claude'); }], [tr('터미널 탭 열기'), () => { selectSpace(id); openTab('shell'); }], '-',
-    idle.length > 0 && [tr`Claude 재우기${idle.length > 1 ? tr` (${idle.length}개)` : ''}`, () => sleepAll(idle)],
+    ...agentItems(k => { selectSpace(id); openTab('claude', '', k); }).map(([t, go]) => [tr`${t} 탭 열기`, go]), [tr('터미널 탭 열기'), () => { selectSpace(id); openTab('shell'); }], '-',
+    idle.length > 0 && [tr`에이전트 재우기${idle.length > 1 ? tr` (${idle.length}개)` : ''}`, () => sleepAll(idle)],
     last && [fresh ? tr('읽음으로 표시') : tr('읽지 않음으로 표시'), () => { if (fresh) tabs.forEach(a => mark(a.id, { read: true })); else mark(last.id, { read: false }); refresh(); }],
     [muted ? tr('알림 켜기') : tr('이 worktree 알림 끄기'), () => { store('muted', muted ? load('muted', []).filter(k => k !== id) : [...load('muted', []).filter(k => st.spaces.some(x => x.id === k)), id]); setNotify(); refresh(); }],
     [pin ? tr('고정 해제') : tr('위에 고정'), () => setOpt('pinned', pin ? opts.pinned.filter(k => k !== id) : [...opts.pinned.filter(k => st.spaces.some(x => x.id === k)), id])], '-',
@@ -1011,7 +1011,7 @@ const othersOf = id => stripOf(st.space).filter(t => t.id !== id && !pinned(t));
 async function closeDocs(list, id = st.space) { for (const d of list) if (!await closeDoc(d, id)) return false; return true; }
 async function closeOthers(id) {
   const list = othersOf(id), tabs = list.filter(t => !t.kind), on = tabs.filter(live), at = st.space;
-  if (on.length && !await ask(tr`다른 탭 ${list.length}개를 닫을까요?`, tr`실행 중인 탭 ${on.length}개를 끝냅니다: ${on.map(nameOf).join(', ')}\n\nClaude의 대화는 Claude Code에 남습니다.`, tr('모두 닫기'), true)) return;
+  if (on.length && !await ask(tr`다른 탭 ${list.length}개를 닫을까요?`, tr`실행 중인 탭 ${on.length}개를 끝냅니다: ${on.map(nameOf).join(', ')}\n\n에이전트의 대화 기록은 남습니다.`, tr('모두 닫기'), true)) return;
   if (!await closeDocs(list.filter(t => t.kind), at)) return;
   await Promise.all(tabs.map(a => closeTab(agent(a.id) || a, true)));
 }
@@ -1034,8 +1034,8 @@ function prLine(x) {
 async function showPr(id) {
   const box = h('div.text', {}, tr('확인하는 중…'));
   const ci = h('button.btn', { hidden: true, onclick: async () => {
-    if (await act('send_ci', { space: id, agent: claudeTab()?.id }) !== undefined) { toast(tr('실패한 CI를 Claude에게 전달합니다')); d.close(); }
-  } }, tr('실패한 CI를 Claude에게 전달'));
+    if (await act('send_ci', { space: id, agent: claudeTab()?.id }) !== undefined) { toast(tr('실패한 CI를 에이전트에게 전달합니다')); d.close(); }
+  } }, tr('실패한 CI를 에이전트에게 전달'));
   const check = async () => {
     box.textContent = tr('확인하는 중…');
     let error = '';
@@ -1062,7 +1062,7 @@ function fontSize(by) {
   layout();
 }
 const KEYS = [
-  ['N', tr('새 작업'), () => newWork()], ['T', tr('이 worktree에 Claude 탭'), () => openTab('claude')], ['E', tr('이 worktree에 터미널 탭'), () => openTab('shell')],
+  ['N', tr('새 작업'), () => newWork()], ['T', tr('이 worktree에 에이전트 탭'), () => openTab('claude')], ['E', tr('이 worktree에 터미널 탭'), () => openTab('shell')],
   ['W', tr('탭 닫기'), () => { if (showsDoc()) closeDoc(); else if (currentTab()) closeTab(currentTab()); }],
   ['J', tr('보조 터미널 열기·접기'), toggleAux], ['U', tr('위 탭과 보조 터미널 사이 이동'), () => (document.activeElement === main.area && !$('aux').hidden ? aux : main).focus()],
   ['B', tr('왼쪽 목록'), toggleSide], ['L', tr('오른쪽 패널'), togglePanel], ['K', tr('검색'), () => { if (!st.sideOpen) toggleSide(); if (st.side !== 'spaces') showSide('spaces'); $('search').select(); }],
@@ -1189,5 +1189,6 @@ Object.assign(H, load('history', {}));
 if (st.view === 'sessions' && st.panelOpen) loadSessions();
 refresh();
 connect();
+loadAgents(true);
 main.focus();
 if (sessionStorage.settings) { delete sessionStorage.settings; openSettings(); }

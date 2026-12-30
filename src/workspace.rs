@@ -35,7 +35,7 @@ pub fn clean_env(cmd: &mut Command) {
 }
 
 pub fn claude() -> std::ffi::OsString {
-    env::var_os("MINNOW_CLAUDE").unwrap_or_else(|| platform::find_program("claude").into())
+    crate::agents::Cli::Claude.find().unwrap_or_else(|| platform::find_program("claude")).into()
 }
 
 /// 지시 내용으로 표시 이름과 브랜치 이름을 짓는다. 실패하면 호출한 쪽이 임시 이름을 쓴다.
