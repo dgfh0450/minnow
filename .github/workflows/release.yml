@@ -87,6 +87,8 @@ jobs:
         with:
           name: windows
           path: .
+      - name: List downloaded files
+        run: find . -name "*.dmg" -o -name "*.pkg" -o -name "*.exe" -o -name "*.zip" | sort
       - name: Sign update.json
         env:
           MINNOW_UPDATE_KEY: ${{ secrets.MINNOW_UPDATE_KEY }}
