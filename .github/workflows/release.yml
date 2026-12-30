@@ -60,6 +60,7 @@ jobs:
             ~/.cargo/registry
             target
           key: windows-${{ hashFiles('Cargo.lock') }}
+      - run: choco install nsis --no-progress -y
       - run: npm ci && npm run build
       - run: python scripts/build-release.py
         shell: bash
@@ -82,20 +83,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: mac
-          path: .
+          path: dist
       - uses: actions/download-artifact@v4
         with:
           name: windows
-          path: .
-      - name: List downloaded files
-        run: find . -name "*.dmg" -o -name "*.pkg" -o -name "*.exe" -o -name "*.zip" | sort
+          path: dist
       - name: Sign update.json
         env:
           MINNOW_UPDATE_KEY: ${{ secrets.MINNOW_UPDATE_KEY }}
         run: |
           echo "$MINNOW_UPDATE_KEY" > /tmp/update.key
           chmod 600 /tmp/update.key
-          MINNOW_KEY=/tmp/update.key python3 scripts/sign-update.py
+          MINNOW_KEY=/tmp/update.key MINNOW_DIST=dist python3 scripts/sign-update.py
           rm -f /tmp/update.key
       - name: Extract release notes
         run: |
@@ -112,6 +111,7 @@ jobs:
           EOF
       - name: Publish release
         run: |
+          shopt -s nullglob
           files=(
             dist/minnow-*-mac-*.dmg
             dist/minnow-*-mac-*.pkg
