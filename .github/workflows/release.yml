@@ -1,0 +1,109 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+permissions:
+  contents: write
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci && npm run build
+      - run: sh scripts/bundle-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            dist/minnow-*-mac-*.dmg
+            dist/minnow-*-mac-*.pkg
+
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci && npm run build
+      - run: python scripts/build-release.py
+        shell: bash
+      - run: python scripts/package-windows.py
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/minnow-*-setup.exe
+            dist/minnow-*-windows-x64.zip
+
+  release:
+    needs: [build-mac, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - name: Sign update.json
+        env:
+          MINNOW_UPDATE_KEY: ${{ secrets.MINNOW_UPDATE_KEY }}
+        run: |
+          echo "$MINNOW_UPDATE_KEY" > /tmp/update.key
+          chmod 600 /tmp/update.key
+          MINNOW_KEY=/tmp/update.key python3 scripts/sign-update.py
+          rm -f /tmp/update.key
+      - name: Extract release notes
+        run: |
+          python3 - <<'EOF'
+          import re, os
+          version = os.environ['GITHUB_REF_NAME'].lstrip('v')
+          out = []
+          for fname, lang in [('CHANGELOG.md', '한국어'), ('CHANGELOG.en.md', 'English')]:
+              text = open(fname, encoding='utf-8').read()
+              m = re.search(rf'^## [^\n]*{re.escape(version)}[^\n]*\n(.*?)(?=^## |\Z)', text, re.S|re.M)
+              if m:
+                  out.append(f'### {lang}\n\n{m[1].strip()}')
+          open('dist/notes.md', 'w', encoding='utf-8').write('\n\n'.join(out))
+          EOF
+      - name: Create GitHub Release
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/minnow-*-mac-*.dmg \
+            dist/minnow-*-mac-*.pkg \
+            dist/minnow-*-setup.exe \
+            dist/minnow-*-windows-x64.zip \
+            dist/update.json \
+            --title "minnow ${GITHUB_REF_NAME#v}" \
+            --notes-file dist/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

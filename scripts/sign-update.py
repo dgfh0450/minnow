@@ -27,10 +27,12 @@ def sign(data,note):
 version=os.environ.get("MINNOW_VERSION") or re.search(r'^version = "(.+)"',open(os.path.join(root,"Cargo.toml"),encoding="utf-8").read(),re.M)[1]
 def notes(f):
     m=re.search(rf"^## [^\n]*{re.escape(version)}[^\n]*\n(.*?)(?=^## |\Z)",open(os.path.join(root,f),encoding="utf-8").read(),re.S|re.M); return m[1].strip() if m else ""
-import platform as _platform
+import glob as _glob,platform as _platform
 _arch="arm64" if _platform.machine()=="arm64" else "x64"
+_found=_glob.glob(os.path.join(out,f"minnow-{version}-mac-*.dmg"))
+_dmg=os.path.basename(_found[0]) if _found else f"minnow-{version}-mac-{_arch}.dmg"
 _entries=[("windows-x64",os.environ.get("MINNOW_SETUP") or f"minnow-{version}-setup.exe"),
-          ("macos",os.environ.get("MINNOW_DMG") or f"minnow-{version}-mac-{_arch}.dmg")]
+          ("macos",os.environ.get("MINNOW_DMG") or _dmg)]
 files={}
 for os_,name in _entries:
     p=os.path.join(out,name)
