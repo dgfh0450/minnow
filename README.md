@@ -22,13 +22,13 @@ Pick which ones to use, and their models, the first time you open the app.
 
 **Windows** (64-bit, 10 or later): download `minnow-<version>-setup.exe` from [Releases](https://github.com/dgfh0450/minnow/releases) and run it. It isn't signed, so if Windows shows a warning, choose "More info → Run anyway".
 
-**Mac**: no download yet. `scripts/bundle-mac.sh` builds the app, but it hasn't been tested on a Mac.
-
-The app isn't signed, so macOS may say it can't be opened. Go to System Settings → Privacy & Security and choose "Open Anyway". Or remove the quarantine flag in Terminal:
+**Mac** (Apple silicon, 11 or later): download `minnow-0.13.0-mac-arm64.pkg` from [Releases](https://github.com/dgfh0450/minnow/releases) and double-click it. It installs to `/Applications` and adds the `minnow` command. It isn't signed, so macOS may refuse to open it. Choose "Open Anyway" under Privacy & Security in System Settings, then open the installer again. If it still won't open, run this in Terminal before double-clicking:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/minnow.app
+xattr -dr com.apple.quarantine ~/Downloads/minnow-0.13.0-mac-arm64.pkg
 ```
+
+If the installed app is still blocked, run `xattr -dr com.apple.quarantine /Applications/minnow.app`.
 
 You need Git and at least one agent, installed and signed in. GitHub issues and PRs also need `gh`.
 
