@@ -117,18 +117,28 @@ pub fn changes(cwd: &Path, base: Option<&str>) -> Result<Changes> {
     let run = |cwd: &Path, args: &[&str]| git(cwd, &[&["--no-optional-locks"], args].concat());
     let root = crate::git::native(run(cwd, &["rev-parse", "--show-toplevel"])?.trim());
     let branch = crate::git::current_branch(cwd);
-    let base = base.unwrap_or("HEAD");
+    // git을 부르는 데 드는 시간이 크므로 한 번 읽은 것을 다시 쓴다.
+    let from = base.unwrap_or("HEAD");
     // 커밋이 하나도 없으면 HEAD가 없다. 추적되지 않는 파일만 보여 준다.
-    let known = run(&root, &["rev-parse", "--verify", "--quiet", base]).is_ok();
-    let mut list = if known { compared(&root, &[base])? } else { Vec::new() };
-    for path in run(&root, &["ls-files", "-z", "--others", "--exclude-standard"])?.split('\0').filter(|p| !p.is_empty()) {
+    let known = run(&root, &["rev-parse", "--verify", "--quiet", from]).is_ok();
+    let mut list = if known { compared(&root, &[from])? } else { Vec::new() };
+    let mut loose: std::collections::HashMap<String, char> = match base {
+        Some(_) => crate::discard::edited(&root)?,
+        None => list.iter().map(|c| (c.path.clone(), c.kind)).collect(),
+    };
+    let mut conflicts = std::collections::BTreeSet::new();
+    // 추적되지 않는 것은 `? 경로`, 충돌한 것은 `M 모드 해시 단계<탭>경로`로 온다.
+    for line in run(&root, &["ls-files", "-z", "-t", "--others", "--unmerged", "--exclude-standard"])?.split('\0') {
+        let Some(path) = line.strip_prefix("? ") else {
+            conflicts.extend(line.split_once('\t').map(|(_, path)| path.to_string()));
+            continue;
+        };
         let file = root.join(path);
         let small = file.metadata().is_ok_and(|m| m.is_file() && m.len() < MAX_COUNT);
         let added = if small { open(&file).map_or(0, |f| f.text.lines().count()) } else { 0 };
         list.push(Change { path: path.into(), kind: 'U', added, removed: 0, loose: None, conflict: false });
+        loose.entry(path.into()).or_insert('U');
     }
-    let loose = crate::discard::loose(&root)?;
-    let mut conflicts = crate::discard::conflicts(&root)?;
     for c in &mut list {
         c.conflict = conflicts.remove(&c.path);
         c.loose = loose.get(&c.path).copied().filter(|_| !c.conflict);

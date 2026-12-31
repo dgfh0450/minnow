@@ -22,8 +22,8 @@ pub struct Kept {
     pub trash: bool,
 }
 
-/// 마지막 커밋과 견준 상태. M 수정, A 스테이지한 새 파일, D 삭제, U 추적되지 않음. 커밋이 없으면 새 파일만 나온다.
-pub fn loose(root: &Path) -> Result<HashMap<String, char>> {
+/// 추적하는 파일 가운데 마지막 커밋과 다른 것. M 수정, A 스테이지한 새 파일, D 삭제. 커밋이 없으면 비어 있다.
+pub fn edited(root: &Path) -> Result<HashMap<String, char>> {
     let mut out = HashMap::new();
     if git(root, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok() {
         let text = git(root, &["--no-optional-locks", "diff", "--no-ext-diff", "--no-renames", "-z", "--name-status", "HEAD"])?;
@@ -32,6 +32,12 @@ pub fn loose(root: &Path) -> Result<HashMap<String, char>> {
             out.insert(path.into(), k.chars().next().unwrap_or('M'));
         }
     }
+    Ok(out)
+}
+
+/// `edited`에 추적되지 않는 파일(U)을 더한 것.
+fn loose(root: &Path) -> Result<HashMap<String, char>> {
+    let mut out = edited(root)?;
     for path in git(root, &["ls-files", "-z", "--others", "--exclude-standard"])?.split('\0').filter(|p| !p.is_empty()) {
         out.entry(path.into()).or_insert('U');
     }
@@ -39,7 +45,7 @@ pub fn loose(root: &Path) -> Result<HashMap<String, char>> {
 }
 
 /// 충돌해서 아직 풀지 않은 파일.
-pub fn conflicts(root: &Path) -> Result<HashSet<String>> {
+fn conflicts(root: &Path) -> Result<HashSet<String>> {
     Ok(git(root, &["ls-files", "-u", "-z"])?.split('\0').filter_map(|l| Some(l.split_once('\t')?.1.to_string())).collect())
 }
 
@@ -143,6 +149,10 @@ mod tests {
         let list = crate::panel::changes(&dir, None).unwrap().list;
         assert_eq!(list.iter().filter(|c| c.path == "b.txt").map(|c| (c.conflict, c.loose)).collect::<Vec<_>>(), [(true, None)]);
         assert!(list.iter().any(|c| c.path == "c.txt" && !c.conflict && c.loose == Some('M')));
+        let base = run(&["rev-parse", "HEAD~1"]).unwrap();
+        let list = crate::panel::changes(&dir, Some(base.trim())).unwrap().list;
+        assert_eq!(list.iter().filter(|c| c.conflict).map(|c| c.path.as_str()).collect::<Vec<_>>(), ["b.txt"]);
+        assert!(list.iter().any(|c| c.path == "안쪽/" && c.kind == 'U' && c.loose == Some('U')));
         // 이쪽 내용으로 고쳐 두기만 하고 풀었다고 표시하지 않으면 여전히 충돌이다.
         put("b.txt", "다름\n");
         assert!(crate::panel::changes(&dir, None).unwrap().list.iter().any(|c| c.path == "b.txt" && c.conflict));
