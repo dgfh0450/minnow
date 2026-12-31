@@ -90,7 +90,7 @@ function settingsPages() {
       ...agentGroups(),
       [tr('Claude가 불러올 것'), [pickOr('mcp', tr('MCP 서버'), tr('적게 띄울수록 에이전트마다 메모리가 줄어듭니다.'), { all: tr('모두'), none: tr('없음') }, tr('파일'), tr('MCP 설정 파일의 전체 경로'), tr('메모리 mcp')),
         pickOr('plugins', tr('플러그인'), tr('쉼표로 나눠 쓸 것만 적을 수 있습니다.'), { all: tr('모두'), none: tr('없음') }, tr('고르기'), 'name@marketplace, …', 'plugin')]],
-      [tr('동시 실행'), [number('max-running', tr('동시에 띄울 에이전트'), tr('넘으면 자리가 날 때까지 기다립니다. 0이면 제한하지 않습니다.'), tr('개'), tr('제한')), number('max-builds', tr('동시에 돌릴 빌드와 테스트'), tr('minnow run과 자동 설치에 적용됩니다. 0이면 제한하지 않습니다.'), tr('개'), tr('제한 build test')),
+      [tr('동시 실행'), [number('max-running', tr('동시에 띄울 에이전트'), tr('넘으면 자리가 날 때까지 기다립니다. 0이면 제한하지 않습니다.'), tr('개'), tr('제한')), number('max-builds', tr('동시에 돌릴 빌드와 테스트'), tr('minnow run에 적용됩니다. 0이면 제한하지 않습니다.'), tr('개'), tr('제한 build test')),
         number('sleep-minutes', tr('쉬는 에이전트 재우기'), tr('이만큼 쉬면 프로세스를 끝내 메모리를 돌려받고, 메시지가 오면 이어서 엽니다. 0이면 재우지 않습니다.'), tr('분'), tr('절전 메모리'))]]] },
     { id: 'terminal', group: tr('워크스페이스'), icon: 'shell', title: tr('터미널'), desc: tr('새로 여는 탭부터 적용됩니다.'), groups: [['', [
       conf('shell', tr('셸'), tr('터미널 탭과 보조 터미널에서 띄웁니다. 비우면 OS 기본값을 씁니다.'), v => h('div.stack', {}, line(v, v => setConfig('shell', v), { hint: tr('OS 기본값'), wide: true }), !MAC && h('small.dim', {}, tr('Windows PowerShell은 약 80MB, cmd는 약 8MB를 씁니다.'))), 'powershell cmd bash zsh'),
@@ -111,7 +111,7 @@ function settingsPages() {
         ...entries(PROPS).map(([k, t]) => ({ id: `show-${k}`, label: tr`카드에 ${t} 표시`, desc: '', words: tr('속성'), make: () => sw(opts.show[k], v => setOpt('show', { ...opts.show, [k]: v })) }))]],
       [tr('파일 목록'), ([['ignored', 'showIgnored', tr('Git이 무시한 파일 표시')], ['dots', 'showDots', tr('도트 파일 표시')]] as ['ignored' | 'dots', string, string][]).map(([k, key, label]) => ({ id: key, label, desc: '', words: tr('탐색기 숨김 파일'), make: () => sw(tree[k], v => { tree[k] = v; store(key, v); drawPanel(); }) }))],
       [tr('상태 줄'), [local('memory', true, tr('메모리 표시'), tr('상태 줄과 카드에 표시합니다. 창이 보일 때만 10초마다 재고, 끄면 재지 않습니다.'), 'memory ram', v => { if (v) measure(); else { U.data = null; drawSide(); drawStatus(); } })]]] },
-    { id: 'notifications', group: tr('앱'), icon: 'bell', title: tr('알림@@설정'), desc: tr('보고 있는 워크스페이스의 일은 알리지 않습니다. 창을 닫으면 알림도 오지 않습니다.'), groups: [['', notifyRows()]] },
+    { id: 'notifications', group: tr('앱'), icon: 'bell', title: tr('알림@@설정'), desc: tr('보고 있는 워크스페이스의 일은 알리지 않습니다. 창을 닫으면 알림도 오지 않습니다.'), groups: [['', notifyRows()], [tr('활동'), [local('activityAutoClear', true, tr('확인한 활동은 목록에서 빼기'), tr('종을 눌러 여는 목록에서 한 번 확인한 것은 다른 것을 열거나 목록을 닫을 때 사라집니다. 끄면 다시 보입니다.'), tr('알림 종 읽음 자동 삭제 지우기'), () => refresh())]]] },
     { id: 'shortcuts', group: tr('앱'), icon: 'help', title: tr('키보드 단축키'), desc: '', groups: [['', shortcuts().map(([k, label], i) => ({ id: `key-${i}`, label, desc: '', words: k, make: () => h('kbd', {}, k) }))]] },
   ];
   for (const root of P.projects || []) pages.push({ id: `project:${root}`, group: tr('프로젝트@@목록'), project: true, title: folderName(root), desc: root, groups: [['', projectRows(root)]] });
@@ -130,7 +130,7 @@ function notifyRows(): SettingRow[] {
   } }];
 }
 function projectRows(root: string): SettingRow[] {
-  const p = P.project?.root === root ? P.project.v : null, set = (change: ProjectSet) => act('project', { cwd: root, set: { worktrees: null, setup: null, install: null, copy: null, ...change } }).then(v => {
+  const p = P.project?.root === root ? P.project.v : null, set = (change: ProjectSet) => act('project', { cwd: root, set: { worktrees: null, setup: null, copy: null, ...change } }).then(v => {
     if (v === undefined) return false;
     if (P.project?.root === root) P.project.v = v;
     return true;
@@ -141,9 +141,8 @@ function projectRows(root: string): SettingRow[] {
   return [...(folder ? [] : [
     row('worktrees', tr('worktree 위치'), tr('바꿔도 이미 만든 worktree는 옮기지 않습니다.'), tr('폴더 경로'), v => h('span.row', {}, line(v.worktrees, t => (t ? set({ worktrees: t }) : false), { wide: true }), h('button.btn', { onclick: async () => { const [f] = await pickFolders(v.worktrees || null, false); if (f && await set({ worktrees: f }) !== false) drawSettings(); } }, tr('고르기')))),
     row('copy', tr('새 worktree로 복사할 파일'), tr('.env처럼 Git에 없는 파일을 쉼표로 나눠 적습니다.'), 'env', v => line(v.copy.join(', '), t => set({ copy: t.split(',').map(s => s.trim()).filter(Boolean) }), { hint: '.env, .env.local', wide: true })),
-    row('install', tr('자동 설치'), tr('새 worktree에서 잠금 파일에 맞는 설치 명령을 실행합니다.'), 'pnpm npm install', v => sw(v.install, on => set({ install: on }))),
-    row('setup', tr('셋업 스크립트'), tr`새 worktree를 만들 때 그 폴더에서 자동 설치 다음에 실행합니다. 한 줄이라도 실패하면 멈춥니다. ${MAC ? 'sh' : 'cmd'} 문법이며, 첫 줄을 #!/usr/bin/env bash로 시작하면 ${MAC ? 'bash' : 'Git Bash'}로 실행합니다.\n쓸 수 있는 변수: MINNOW_ROOT(원래 저장소), MINNOW_WORKTREE, MINNOW_WORKSPACE_NAME`, tr('setup script 준비 명령 설정 스크립트'), v => area(v.setup || '', t => set({ setup: t }).then(ok => { if (ok !== false) drawSettings(); return ok; }), MAC ? 'cp "$MINNOW_ROOT/.env" .\npnpm install' : 'copy "%MINNOW_ROOT%\\.env" .\npnpm install')),
-    row('setup-when', tr('셋업 스크립트 실행 시기'), tr('새 worktree를 만들 때의 기본 동작입니다. 만드는 창에서 바꿀 수 있고, 건너뛰면 자동 설치도 하지 않습니다.'), 'setup ask skip', v => later(v, () => seg(v.setup_when, { run: tr('항상 실행'), ask: tr('매번 묻기'), skip: tr('건너뛰기') }, k => { v.setup_when = k as When; set({ setup_when: k as When }); }))),
+    row('setup', tr('셋업 스크립트'), tr`새 worktree를 만들 때 그 폴더에서 실행합니다. 한 줄이라도 실패하면 멈춥니다. ${MAC ? 'sh' : 'cmd'} 문법이며, 첫 줄을 #!/usr/bin/env bash로 시작하면 ${MAC ? 'bash' : 'Git Bash'}로 실행합니다.\n쓸 수 있는 변수: MINNOW_ROOT(원래 저장소 폴더), MINNOW_WORKTREE(새 worktree 폴더), MINNOW_WORKSPACE_NAME(폴더 이름)`, tr('setup script 준비 명령 설정 스크립트'), v => area(v.setup || '', t => set({ setup: t }).then(ok => { if (ok !== false) drawSettings(); return ok; }), MAC ? 'cp "$MINNOW_ROOT/.env" .\npnpm install' : 'copy "%MINNOW_ROOT%\\.env" .\npnpm install')),
+    row('setup-when', tr('셋업 스크립트 실행 시기'), tr('새 worktree를 만들 때의 기본 동작입니다. 만드는 창에서 바꿀 수 있습니다.'), 'setup ask skip', v => later(v, () => seg(v.setup_when, { run: tr('항상 실행'), ask: tr('매번 묻기'), skip: tr('건너뛰기') }, k => { v.setup_when = k as When; set({ setup_when: k as When }); }))),
     row('setup-wait', tr('셋업 스크립트가 끝난 뒤 에이전트 시작'), tr('끄면 바로 시작하고, 스크립트는 옆 탭에서 함께 돕니다.'), 'setup wait', v => later(v, () => sw(v.setup_wait, on => set({ setup_wait: on })))),
   ]),
     { id: 'project-shown', label: tr('왼쪽 목록에 표시'), desc: tr('숨겨도 터미널과 에이전트는 계속 실행됩니다.'), words: tr('숨기기'), make: () => sw(!opts.hidden.includes(root), v => (v ? showProject(root) : setOpt('hidden', [...opts.hidden, root]))) }, drop,

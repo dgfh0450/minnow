@@ -51,10 +51,10 @@ struct NewArgs {
     /// 켤 플러그인: all, none, 또는 쉼표로 나눈 이름 (기본: config의 plugins)
     #[arg(long)]
     plugins: Option<String>,
-    /// 자동 설치와 셋업 스크립트를 돌린다 (기본: 프로젝트 설정)
+    /// 셋업 스크립트를 돌린다 (기본: 프로젝트 설정)
     #[arg(long, conflicts_with = "skip_setup")]
     setup: bool,
-    /// 자동 설치와 셋업 스크립트를 건너뛴다
+    /// 셋업 스크립트를 건너뛴다
     #[arg(long)]
     skip_setup: bool,
     /// 작업할 폴더 (기본: 현재 폴더)
@@ -126,7 +126,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: WorktreeCmd,
     },
-    /// 프로젝트를 등록하거나 설정을 보고 바꾼다 (저장소별)
+    /// 프로젝트를 등록하거나 설정을 보고 바꾼다 (저장소별). 에이전트가 바꾸면 사용자가 창에서 승인해야 적용된다
     Project {
         /// 저장소 폴더 (기본: 현재 폴더)
         #[arg(long, short = 'C')]
@@ -134,18 +134,15 @@ enum Cmd {
         /// 새 worktree를 둘 폴더 (기본: <저장소>-worktrees)
         #[arg(long)]
         worktrees: Option<PathBuf>,
-        /// 새 worktree마다 돌릴 셋업 스크립트. '-'면 표준 입력에서 읽고, 빈 문자열이면 지운다
+        /// 새 worktree마다 그 폴더에서 돌릴 셋업 스크립트. '-'면 표준 입력에서 읽고, 빈 문자열이면 지운다. Windows는 cmd, Mac은 sh 문법이고 첫 줄이 #!/usr/bin/env bash면 bash로 돌린다. 변수: MINNOW_ROOT(원래 저장소 폴더), MINNOW_WORKTREE(새 worktree 폴더), MINNOW_WORKSPACE_NAME(폴더 이름)
         #[arg(long)]
         setup: Option<String>,
         /// 셋업 스크립트를 언제 돌릴지: run, ask, skip
         #[arg(long)]
         setup_when: Option<String>,
-        /// 셋업 스크립트가 끝난 뒤에 Claude를 시작할지: on, off
+        /// 셋업 스크립트가 끝난 뒤에 에이전트를 시작할지: on, off (기본: off)
         #[arg(long)]
         setup_wait: Option<String>,
-        /// 잠금 파일에 맞는 설치 명령을 자동으로 실행할지: on, off
-        #[arg(long)]
-        install: Option<String>,
         /// 새 worktree로 복사할 파일. 쉼표로 나눈다 (예: .env,.env.local)
         #[arg(long)]
         copy: Option<String>,
@@ -285,9 +282,8 @@ fn show_project(root: &str, p: &Project) {
     };
     println!("  setup          {}", p.setup.as_deref().map_or(t!("(없음)").into(), |t| t.replace('\n', "\n                 ")));
     if p.setup.is_some() {
-        println!("{}", tr!("  setup 실행     {0}, {1}", when, if p.setup_wait { t!("끝난 뒤 Claude 시작") } else { t!("Claude와 함께 시작") }));
+        println!("{}", tr!("  setup 실행     {0}, {1}", when, if p.setup_wait { t!("끝난 뒤 에이전트 시작") } else { t!("에이전트와 함께 시작") }));
     }
-    println!("{}", tr!("  자동 설치      {0}", if p.install { "on" } else { "off" }));
     println!("{}", tr!("  복사할 파일    {0}", if p.copy.is_empty() { t!("(없음)").into() } else { p.copy.join(", ") }));
 }
 
@@ -515,7 +511,7 @@ fn run(cmd: Cmd) -> Result<()> {
             all.iter().for_each(|(root, p)| show_project(root, p));
             return Ok(());
         }
-        Cmd::Project { dir, worktrees, setup, setup_when, setup_wait, install, copy, .. } => {
+        Cmd::Project { dir, worktrees, setup, setup_when, setup_wait, copy, .. } => {
             let dir = std::path::absolute(dir.unwrap_or(cwd.clone()))?;
             let on = |v: Option<String>, name: &str| match v.as_deref() {
                 None => Ok(None),
@@ -523,7 +519,7 @@ fn run(cmd: Cmd) -> Result<()> {
                 Some("off") => Ok(Some(false)),
                 _ => bail!("{}", tr!("{0}은 on 또는 off", name)),
             };
-            let (install, setup_wait) = (on(install, "--install")?, on(setup_wait, "--setup-wait")?);
+            let setup_wait = on(setup_wait, "--setup-wait")?;
             let setup_when = match setup_when.as_deref() {
                 None => None,
                 Some("run") => Some(When::Run),
@@ -537,8 +533,15 @@ fn run(cmd: Cmd) -> Result<()> {
             if worktrees.is_none() {
                 ask_location(&mut client, &dir)?;
             }
-            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, setup_when, setup_wait, install, copy, folder: false };
+            let set = ProjectSet { worktrees: worktrees.map(std::path::absolute).transpose()?, setup, setup_when, setup_wait, copy, folder: false };
             let v = client.call(Op::Project { cwd: dir, set: Some(set) })?;
+            if v["proposed"] == true {
+                println!("{}", t!("사용자에게 제안했습니다. minnow 창에서 승인하면 적용되고, 결과는 [minnow] 메시지로 옵니다. 기다리지 말고 턴을 끝내세요."));
+                return Ok(());
+            }
+            if v["same"] == true {
+                println!("{}", t!("이미 그렇게 설정돼 있음"));
+            }
             show_project(v["root"].as_str().unwrap_or("?"), &serde_json::from_value(v["project"].clone())?);
             return Ok(());
         }

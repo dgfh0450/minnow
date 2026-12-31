@@ -45,6 +45,13 @@ cat > "$scripts_dir/postinstall" <<'POSTINSTALL'
 #!/bin/sh
 mkdir -p /usr/local/bin
 ln -sf /Applications/minnow.app/Contents/MacOS/minnow /usr/local/bin/minnow
+# 앱의 주인을 쓰는 사람으로 바꿔 암호 없이 업데이트되게 한다.
+user=$(stat -f %Su /dev/console)
+case "$user" in
+  ''|root|loginwindow|_mbsetupuser) ;;
+  *) chown -R "$user" /Applications/minnow.app || true ;;
+esac
+exit 0
 POSTINSTALL
 chmod +x "$scripts_dir/postinstall"
 pkg="dist/minnow-$version-mac-$(uname -m).pkg"

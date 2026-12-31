@@ -101,7 +101,7 @@ pub struct Space {
     pub adopted: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Project {
     pub worktrees: PathBuf,
@@ -112,8 +112,6 @@ pub struct Project {
     /// 스크립트가 끝난 뒤에 Claude를 시작할지.
     #[serde(default = "yes")]
     pub setup_wait: bool,
-    /// 잠금 파일에 맞는 설치 명령을 자동으로 실행할지.
-    pub install: bool,
     /// 새 worktree로 복사할 파일 (`.env` 등).
     pub copy: Vec<String>,
     /// Git 저장소가 아닌 폴더.
@@ -125,7 +123,7 @@ fn yes() -> bool {
     true
 }
 
-/// 새 worktree에서 설정(자동 설치와 셋업 스크립트)을 돌릴지.
+/// 새 worktree에서 셋업 스크립트를 돌릴지.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -155,12 +153,23 @@ pub struct ProjectSet {
     pub setup_when: Option<When>,
     #[serde(default)]
     pub setup_wait: Option<bool>,
-    pub install: Option<bool>,
     pub copy: Option<Vec<String>>,
     /// Git 저장소가 아닌 폴더를 그대로 등록한다.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>"))]
     pub folder: bool,
+}
+
+/// 에이전트가 제안한 프로젝트 설정. 셋업 스크립트는 묻지 않고 돌기 때문에 사용자가 창에서 승인해야 적용된다.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Proposal {
+    pub id: u64,
+    pub root: String,
+    /// 제안한 에이전트.
+    pub agent: String,
+    pub set: ProjectSet,
+    pub at: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -282,7 +291,7 @@ pub struct NewAgent {
     /// 이 대화를 이어서 연다.
     pub resume: Option<String>,
     pub memo: Option<String>,
-    /// 자동 설치와 셋업 스크립트를 건너뛸지. None이면 프로젝트 설정을 따른다.
+    /// 셋업 스크립트를 건너뛸지. None이면 프로젝트 설정을 따른다.
     #[serde(default)]
     pub skip_setup: Option<bool>,
     /// 창에서 만들었는지.
@@ -460,6 +469,8 @@ pub enum Op {
     /// 실패한 CI를 에이전트에게 알린다.
     SendCi { space: String, agent: String },
     Project { cwd: PathBuf, set: Option<ProjectSet> },
+    /// 에이전트가 제안한 설정을 적용하거나 거절한다.
+    Decide { id: u64, apply: bool },
     Projects,
     /// 목록에서 뺀다. 파일은 지우지 않는다.
     DropProject { root: String },
@@ -505,6 +516,8 @@ pub struct Snapshot {
     pub awake: bool,
     #[serde(default)]
     pub projects: Vec<ProjectRef>,
+    #[serde(default)]
+    pub proposals: Vec<Proposal>,
 }
 
 /// 요청 하나에 응답 하나만 오가는 연결.

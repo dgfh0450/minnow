@@ -64,7 +64,7 @@ The Tasks page (`G`) collects issues and PRs from several projects. Pick project
 
 A desktop notification appears when Claude waits for approval or an answer, finishes, or fails (Windows notifications, macOS Notification Center). Click it to open the tab. You aren't notified about the worktree you are viewing or about workers started by another agent. Choose the kinds and the sound in Settings, where you can also send a test. Notifications arrive when the window is minimized, but not when it is closed.
 
-The bell shows Activity in the left sidebar: agents that need attention or have finished, and messages you received. You can answer questions right there.
+The bell shows Activity in the left sidebar: agents that need attention or have finished, and messages you received. You can answer questions right there. Items you've checked disappear from the list. You can turn this off in Settings under Notifications.
 
 Add projects with the button above the left list. Pick a folder on your computer or clone a Git address. You can open a folder that isn't a repository, but Git features such as worktrees don't work there. If the repository already has worktrees, for example from Orca, you can choose which ones to import. For a project you already added, right-click it and choose "Import existing worktrees".
 
@@ -124,7 +124,7 @@ Claude picks the names, so new worktrees get temporary names if you don't use Cl
 | `minnow recover` | Resume every Claude that was open when the daemon stopped |
 | `minnow resume` / `worker-stop` / `rm` / `sleep` | Resume / stop / remove from the list / put to sleep |
 | `minnow worktree ls` / `memo` / `rename` / `rm` | List worktrees / note / display name / delete |
-| `minnow project [--worktrees folder] [--setup script] [--setup-when run\|ask\|skip] [--setup-wait on\|off] [--copy .env] [--install on\|off]` | Settings per repository |
+| `minnow project [--worktrees folder] [--setup script] [--setup-when run\|ask\|skip] [--setup-wait on\|off] [--copy .env]` | Settings per repository |
 | `minnow pr [worktree] [--send-ci <id>]` | Check the PR / send failed CI to an agent |
 | `minnow run -- <build command>` | Run with a limit on how many run at once |
 | `minnow ports` | Ports opened by servers started in tabs |
@@ -138,12 +138,13 @@ Tell an agent to "split this up among workers" and it reads `minnow guide` and u
 ## Worktrees
 
 - The location is asked once per repository, the first time you create a worktree. The default is `<repository>-worktrees` next to the repository. A location inside the repository is refused.
-- When a worktree is created, minnow copies files (`--copy`), runs the install command that matches the lock file, then runs the setup script. If the install fails, you are told and it continues.
+- When a worktree is created, minnow copies files (`--copy`), then runs the setup script. Put install commands such as `npm ci` in the setup script. minnow does not install anything on its own.
 - Write the setup script in the project settings. It can have several lines and stops at the first line that fails. It runs in a "setup" tab. The tab closes on success. On failure the output stays so you can fix the script and run it again.
   - It uses cmd syntax on Windows and sh on a Mac. If the first line is `#!/usr/bin/env bash`, it runs with bash (Git Bash on Windows).
-  - Variables: `MINNOW_ROOT` (the original repository), `MINNOW_WORKTREE`, `MINNOW_WORKSPACE_NAME`
-  - Choose when it runs: always (default), ask every time, or skip. You can change it in the new workspace dialog, or with `--setup` and `--skip-setup`. Skipping also skips the automatic install.
-  - By default Claude starts after the script finishes. Turn that off to start them together.
+  - Variables: `MINNOW_ROOT` (the original repository folder), `MINNOW_WORKTREE` (the new worktree folder), `MINNOW_WORKSPACE_NAME` (the folder name)
+  - You can also ask Claude to write it. Agents can only propose settings with `minnow project`. Nothing changes until you select "Review" in the sidebar or activity list and apply it. Codex and Antigravity run commands in a sandbox and may not be able to propose.
+  - Choose when it runs: always (default), ask every time, or skip. You can change it in the new workspace dialog, or with `--setup` and `--skip-setup`.
+  - By default the agent starts right away and the script runs in a tab next to it. Turn on "Start the agent after the setup script finishes" to make it wait.
 - Deleting a worktree deletes the whole folder and keeps the branch. If there are uncommitted changes, untracked files, unmerged commits, files edited after they were copied, or working agents, it stops and asks. Links are removed without touching what they point to.
 - Other files in `.gitignore` are deleted without a warning.
 
@@ -155,7 +156,7 @@ Change them on the Settings page or with `minnow config`. These are the names us
 |---|---|---|
 | `default-agent` | claude | Agent used first for new tabs and new work: `claude`, `codex`, or `antigravity` |
 | `claude` `codex` `antigravity` | on | Whether to use it. Add `-model` (default model), `-models` (models in the menu, separated by commas), `-args` (extra arguments), or `-command` (command to run instead of the program, such as `ccc`) |
-| `max-builds` | 2 | How many `minnow run` commands and automatic installs run at once. 0 means no limit |
+| `max-builds` | 2 | How many `minnow run` commands run at once. 0 means no limit |
 | `image-mb` | 10 | Images kept per agent. 0 turns them off |
 | `scrollback-mb` | 2 | Past output kept per terminal (1 to 100), from the next tab you open |
 | `keep-awake` | off | Keeps the computer awake while Claude works. The screen can still turn off |

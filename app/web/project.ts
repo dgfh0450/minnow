@@ -2,7 +2,7 @@
 
 const upper = (p: string) => p.replace(/[\\/]+[^\\/]+[\\/]*$/, '') || p;
 const joinPath = (dir: string, name: string) => `${dir.replace(/[\\/]+$/, '')}${dir.includes('\\') ? '\\' : '/'}${name}`;
-const register = (root: string, change?: ProjectSet) => act('project', { cwd: root, set: { worktrees: null, setup: null, install: null, copy: null, ...change } });
+const register = (root: string, change?: ProjectSet) => act('project', { cwd: root, set: { worktrees: null, setup: null, copy: null, ...change } });
 /** 창을 닫을 때까지 기다린다. 확인했으면 true. */
 const whenClosed = (d: HTMLDialogElement) => new Promise<boolean>(done => d.addEventListener('close', () => done(d.returnValue === 'ok')));
 const lastParent = () => load('projectParent', '') || (st.projects[0] ? upper(st.projects[0].root) : '');
@@ -183,4 +183,27 @@ async function cloneProject() {
 async function removeProject(root: string) {
   if (st.spaces.some(x => projectKey(x) === root)) return toast(tr('이 프로젝트의 워크스페이스를 먼저 닫거나 지워 주세요'), true);
   if (await ask(tr`${folderName(root)}을(를) 제거할까요?`, tr`${root}\n\nminnow 목록에서만 뺍니다. 파일은 디스크에 남으므로 나중에 다시 추가할 수 있습니다.`, tr('제거'), true)) act('drop_project', { root });
+}
+
+// ── 에이전트가 제안한 설정 ─────────────────────────────
+
+const proposer = (p: Proposal) => { const a = agent(p.agent); return a ? nameOf(a) : p.agent; };
+/** 바뀌는 것만 지금 값과 나란히 보여 주고 적용할지 묻는다. */
+async function showProposal(id: number) {
+  const p = st.proposals.find(p => p.id === id), now = p && (await act('project', { cwd: p.root, set: null }))?.project;
+  if (!p || !now) return;
+  const WHEN: Record<When, string> = { run: tr('항상 실행'), ask: tr('매번 묻기'), skip: tr('건너뛰기') }, onOff = (v: boolean) => (v ? tr('켬') : tr('끔')), s = p.set;
+  const all: [label: string, now: string, next: string | null][] = [
+    [tr('셋업 스크립트'), now.setup || '', s.setup ?? null], [tr('새 worktree로 복사할 파일'), now.copy.join('\n'), s.copy?.join('\n') ?? null], [tr('worktree 위치'), now.worktrees, s.worktrees ?? null],
+    [tr('셋업 스크립트 실행 시기'), WHEN[now.setup_when], s.setup_when ? WHEN[s.setup_when] : null], [tr('셋업 스크립트가 끝난 뒤 에이전트 시작'), onOff(now.setup_wait), typeof s.setup_wait === 'boolean' ? onOff(s.setup_wait) : null]];
+  const side = (title: string, text: string) => h('div', {}, h('small', {}, title), h(`pre${text.trim() ? '' : '.dim'}`, {}, text.trim() ? text : tr('(없음)')));
+  const rows = all.flatMap(([label, a, b]) => (b !== null && a !== b ? [h('div.compare', {}, h('b', {}, label), h('div.two', {}, side(tr('지금 설정'), a), side(tr('제안'), b)))] : []));
+  const decide = async (apply: boolean) => {
+    if (await act('decide', { id, apply }) === undefined) return false;
+    toast(apply ? tr('프로젝트 설정을 바꿨습니다') : tr('제안을 거절했습니다'));
+    if (st.board === 'settings') showSettings(P.page);
+    return true;
+  };
+  const d = dialog(tr`${folderName(p.root)} 설정 변경 제안`, [h('p.dim', {}, tr`${proposer(p)}의 제안입니다. 셋업 스크립트는 새 worktree를 만들 때마다 묻지 않고 실행되니 내용을 확인하세요.`, h('br'), p.root), ...(rows.length ? rows : [h('p', {}, tr('지금 설정과 같습니다.'))])],
+    { ok: tr('적용'), cancel: tr('나중에'), wide: true, submit: () => decide(true), extra: h('button.btn', { type: 'button', onclick: async () => { if (await decide(false)) d.close(); } }, tr('거절')) });
 }

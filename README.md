@@ -22,10 +22,10 @@ Pick which ones to use, and their models, the first time you open the app.
 
 **Windows** (64-bit, 10 or later): download `minnow-<version>-setup.exe` from [Releases](https://github.com/dgfh0450/minnow/releases) and run it. It isn't signed, so if Windows shows a warning, choose "More info → Run anyway".
 
-**Mac** (Apple silicon, 11 or later): download `minnow-0.14.0-mac-arm64.pkg` from [Releases](https://github.com/dgfh0450/minnow/releases) and double-click it. It installs to `/Applications` and adds the `minnow` command. It isn't signed, so macOS may refuse to open it. Choose "Open Anyway" under Privacy & Security in System Settings, then open the installer again. If it still won't open, run this in Terminal before double-clicking, using the actual path and version of your file:
+**Mac** (Apple silicon, 11 or later): download `minnow-0.14.1-mac-arm64.pkg` from [Releases](https://github.com/dgfh0450/minnow/releases) and double-click it. It installs to `/Applications` and adds the `minnow` command. It isn't signed, so macOS may refuse to open it. Choose "Open Anyway" under Privacy & Security in System Settings, then open the installer again. If it still won't open, run this in Terminal before double-clicking, using the actual path and version of your file:
 
 ```sh
-xattr -dr com.apple.quarantine ~/Downloads/minnow-0.14.0-mac-arm64.pkg
+xattr -dr com.apple.quarantine ~/Downloads/minnow-0.14.1-mac-arm64.pkg
 ```
 
 If the installed app is still blocked, run `xattr -dr com.apple.quarantine /Applications/minnow.app`.

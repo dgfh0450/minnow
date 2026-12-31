@@ -128,21 +128,6 @@ pub fn output_fed(mut cmd: Command, input: Option<String>, limit: Duration) -> R
     Ok(out)
 }
 
-/// 잠금 파일에 맞는 설치 명령.
-pub fn install_command(dir: &Path) -> Option<&'static str> {
-    [
-        ("pnpm-lock.yaml", "pnpm install"),
-        ("bun.lock", "bun install"),
-        ("bun.lockb", "bun install"),
-        ("yarn.lock", "yarn install"),
-        ("package-lock.json", "npm ci"),
-        ("uv.lock", "uv sync"),
-    ]
-    .into_iter()
-    .find(|(file, _)| dir.join(file).is_file())
-    .map(|(_, cmd)| cmd)
-}
-
 /// 원래 저장소의 `.env` 같은 파일을 복사하고 내용의 해시를 기억한다.
 pub fn copy_files(root: &Path, to: &Path, files: &[String]) -> Result<Vec<(String, u64)>> {
     let mut copied = Vec::new();

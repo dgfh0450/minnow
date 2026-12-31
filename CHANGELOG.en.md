@@ -2,6 +2,14 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.14.1 (2026-12-31)
+
+- The agent starts right away in a new worktree, and the setup script runs in a setup tab next to it. To make it wait, turn on "Start the agent after the setup script finishes" in the project settings. Projects that already have a script keep waiting.
+- Removed the automatic install based on lock files. If you need a command such as `npm ci`, put it in the project's setup script. The `--install` option of `minnow project` is gone too.
+- You can ask an agent to set up the setup script for you. When an agent proposes settings with `minnow project`, compare them with the current ones in the window, then apply or decline. Nothing changes until you approve.
+- Items you've checked now disappear from the Activity list the bell opens. To keep them, turn this off in Settings under Notifications.
+- Fixed in-app updates failing on a Mac when minnow was installed from the `.pkg`. minnow now asks for your Mac password if it needs permission, and shows the reason if an update fails. This takes effect from the next update, so if updating fails on your Mac, install 0.14.1 from the `.pkg` once more.
+
 ## 0.14.0 (2026-12-31)
 
 - Each agent can have its own run command. Enter something like `ccc` instead of `claude` in Settings under Agents, and tabs you open from then on start with it. On a Mac, aliases and functions from your terminal work too. From the command line, use `minnow config claude-command ccc`.

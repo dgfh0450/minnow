@@ -81,7 +81,7 @@ async function ensureProject(root: string) {
     const where = h('input', { value: v.project.worktrees, spellcheck: false });
     let ok = false;
     dialog(tr`${folderName(root)}: worktree 위치`, field(tr('worktree를 둘 폴더 (이 프로젝트에서 처음이라 한 번만 묻습니다)'), where), { ok: tr('확인'), submit: async () => {
-      ok = await act('project', { cwd: root, set: { worktrees: where.value.trim() || null, setup: null, install: null, copy: null } }) !== undefined;
+      ok = await act('project', { cwd: root, set: { worktrees: where.value.trim() || null, setup: null, copy: null } }) !== undefined;
       return ok;
     } }).addEventListener('close', () => done(ok));
   });

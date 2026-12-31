@@ -51,10 +51,6 @@ setup: string | null, setup_when: When,
  */
 setup_wait: boolean, 
 /**
- * 잠금 파일에 맞는 설치 명령을 자동으로 실행할지.
- */
-install: boolean, 
-/**
  * 새 worktree로 복사할 파일 (`.env` 등).
  */
 copy: Array<string>, 
@@ -64,7 +60,7 @@ copy: Array<string>,
 folder: boolean, };
 
 /**
- * 새 worktree에서 설정(자동 설치와 셋업 스크립트)을 돌릴지.
+ * 새 worktree에서 셋업 스크립트를 돌릴지.
  */
 type When = "run" | "ask" | "skip";
 
@@ -77,11 +73,20 @@ type ProjectSet = { worktrees?: string | null,
 /**
  * 빈 문자열이면 지운다.
  */
-setup?: string | null, setup_when?: When | null, setup_wait?: boolean | null, install?: boolean | null, copy?: Array<string> | null, 
+setup?: string | null, setup_when?: When | null, setup_wait?: boolean | null, copy?: Array<string> | null, 
 /**
  * Git 저장소가 아닌 폴더를 그대로 등록한다.
  */
 folder?: boolean | null, };
+
+/**
+ * 에이전트가 제안한 프로젝트 설정. 셋업 스크립트는 묻지 않고 돌기 때문에 사용자가 창에서 승인해야 적용된다.
+ */
+type Proposal = { id: number, root: string, 
+/**
+ * 제안한 에이전트.
+ */
+agent: string, set: ProjectSet, at: number, };
 
 type AgentInfo = { id: string, name: string, tab: Tab, space: string, cwd: string, status: Status, since: number, session_id: string | null, model: string | null, permission_mode: string | null, 
 /**
@@ -149,7 +154,7 @@ pr?: number | null,
  */
 resume?: string | null, memo?: string | null, 
 /**
- * 자동 설치와 셋업 스크립트를 건너뛸지. None이면 프로젝트 설정을 따른다.
+ * 셋업 스크립트를 건너뛸지. None이면 프로젝트 설정을 따른다.
  */
 skip_setup?: boolean | null, 
 /**
@@ -244,7 +249,7 @@ agents_chosen: boolean, agents: { [key in Cli]?: AgentConf }, };
 
 type Mark = "read" | "unread" | "clear";
 
-type Op = { "op": "ping" } | { "op": "shutdown", force: boolean, } | { "op": "watch", seen: number, seen_screen: [number, number], focus?: string | null, aux?: string | null, } | { "op": "poke" } | { "op": "list" } | { "op": "new" } & NewAgent | { "op": "input", agent: string, data: string, } | { "op": "paste", agent: string, text: string, } | { "op": "resize", rows: number, aux_rows: number, cols: number, focus?: string | null, aux?: string | null, } | { "op": "image", agent: string, id: number, } | { "op": "slot" } | { "op": "scroll", agent: string, delta: number, } | { "op": "history", agent: string, } | { "op": "scroll_to", agent: string, row: number, } | { "op": "stop", agent: string, } | { "op": "resume", agent: string, } | { "op": "recover", open: boolean, } | { "op": "theme", light: boolean, } | { "op": "sleep", agent: string, } | { "op": "config", set?: [string, string] | null, } | { "op": "forget", agent: string, } | { "op": "deliver", agent: string, } | { "op": "send", to: string, body: string, } | { "op": "ask", question: string, } | { "op": "reply", id: number, body: string, } | { "op": "done", summary: string, failed: boolean, } | { "op": "read", agent: string, lines: number, } | { "op": "inbox", mark_read: boolean, } | { "op": "mail", ids: Array<number>, set: Mark, } | { "op": "agents" } | { "op": "pids" } | { "op": "remove_worktree", cwd: string, target: string, force: boolean, } | { "op": "spaces" } | { "op": "edit_space", space: string, title?: string | null, memo?: string | null, } | { "op": "forget_space", space: string, } | { "op": "worktrees", cwd: string, } | { "op": "adopt", cwd: string, paths: Array<string>, } | { "op": "rename", agent: string, name: string, } | { "op": "visit", space: string, } | { "op": "check_pr", space: string, wait: boolean, } | { "op": "send_ci", space: string, agent: string, } | { "op": "project", cwd: string, set?: ProjectSet | null, } | { "op": "projects" } | { "op": "drop_project", root: string, } | { "op": "hook", run: number, event: HookEvent, };
+type Op = { "op": "ping" } | { "op": "shutdown", force: boolean, } | { "op": "watch", seen: number, seen_screen: [number, number], focus?: string | null, aux?: string | null, } | { "op": "poke" } | { "op": "list" } | { "op": "new" } & NewAgent | { "op": "input", agent: string, data: string, } | { "op": "paste", agent: string, text: string, } | { "op": "resize", rows: number, aux_rows: number, cols: number, focus?: string | null, aux?: string | null, } | { "op": "image", agent: string, id: number, } | { "op": "slot" } | { "op": "scroll", agent: string, delta: number, } | { "op": "history", agent: string, } | { "op": "scroll_to", agent: string, row: number, } | { "op": "stop", agent: string, } | { "op": "resume", agent: string, } | { "op": "recover", open: boolean, } | { "op": "theme", light: boolean, } | { "op": "sleep", agent: string, } | { "op": "config", set?: [string, string] | null, } | { "op": "forget", agent: string, } | { "op": "deliver", agent: string, } | { "op": "send", to: string, body: string, } | { "op": "ask", question: string, } | { "op": "reply", id: number, body: string, } | { "op": "done", summary: string, failed: boolean, } | { "op": "read", agent: string, lines: number, } | { "op": "inbox", mark_read: boolean, } | { "op": "mail", ids: Array<number>, set: Mark, } | { "op": "agents" } | { "op": "pids" } | { "op": "remove_worktree", cwd: string, target: string, force: boolean, } | { "op": "spaces" } | { "op": "edit_space", space: string, title?: string | null, memo?: string | null, } | { "op": "forget_space", space: string, } | { "op": "worktrees", cwd: string, } | { "op": "adopt", cwd: string, paths: Array<string>, } | { "op": "rename", agent: string, name: string, } | { "op": "visit", space: string, } | { "op": "check_pr", space: string, wait: boolean, } | { "op": "send_ci", space: string, agent: string, } | { "op": "project", cwd: string, set?: ProjectSet | null, } | { "op": "decide", id: number, apply: boolean, } | { "op": "projects" } | { "op": "drop_project", root: string, } | { "op": "hook", run: number, event: HookEvent, };
 
 type ScreenData = { agent: string, frame: Frame, };
 
@@ -256,7 +261,7 @@ version: string, rev: number, screen_rev: [number, number], spaces: Array<Space>
 /**
  * 지금 PC가 잠들지 않게 막고 있는지.
  */
-awake: boolean, projects: Array<ProjectRef>, };
+awake: boolean, projects: Array<ProjectRef>, proposals: Array<Proposal>, };
 
 type Entry = { path: string, name: string, depth: number, dir: boolean, open: boolean, 
 /**

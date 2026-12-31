@@ -170,7 +170,7 @@ async function newWork(from?: string) {
     if (n !== checking) return;
     if (v) { cwd = v.root; where.value = v.project.worktrees; }
     info = v;
-    setup = v?.project.setup || v?.project.install ? setupPick(v.project) : null;
+    setup = v?.project.setup ? setupPick(v.project) : null;
     setupRow.replaceChildren(...(setup ? [setup.box] : []));
     fill();
     name.moved();
@@ -188,7 +188,7 @@ async function newWork(from?: string) {
     busy = true;
     try {
       if (wt && info && !info.registered) {
-        if (await act('project', { cwd, set: { worktrees: text(where), setup: null, install: null, copy: null } }) === undefined) return false;
+        if (await act('project', { cwd, set: { worktrees: text(where), setup: null, copy: null } }) === undefined) return false;
         info.registered = true;
         draw();
       }
@@ -210,7 +210,7 @@ async function newWork(from?: string) {
 function setupPick(p: Project) {
   let skip: boolean | null = !p.setup ? false : p.setup_when === 'ask' ? null : p.setup_when === 'skip';
   const lines = (p.setup || '').split('\n').filter(l => l.trim()), box = h('div.setup-pick', {});
-  const draw = () => box.replaceChildren(h('div.row', {}, h('span.fill', {}, p.setup ? tr('셋업 스크립트') : tr('자동 설치')),
+  const draw = () => box.replaceChildren(h('div.row', {}, h('span.fill', {}, tr('셋업 스크립트')),
     h('div.choice', { role: 'group' }, ([[false, tr('실행')], [true, tr('건너뛰기')]] as [boolean, string][]).map(([v, t]) => h(`button${skip === v ? '.on' : ''}`, { type: 'button', 'aria-pressed': String(skip === v), onclick: () => { skip = v; draw(); } }, t)))),
   ...(p.setup ? [h('pre.dim', { title: p.setup }, lines.slice(0, 3).join('\n') + (lines.length > 3 ? tr`\n… ${lines.length - 3}줄 더` : ''))] : []));
   draw();

@@ -83,7 +83,7 @@ const st: State = {
   tabs: load<Record<string, string | undefined>>('tabs', {}),        // worktree마다 마지막으로 본 탭. 에이전트 id 또는 연 문서의 id
   docs: {},                      // worktree마다 연 파일과 diff: [{id, kind, title, pinned, ...}]
   board: false,
-  projects: [],
+  projects: [], proposals: [],
   side: load<'spaces' | 'activity'>('side', 'spaces'),  // 왼쪽 패널: spaces 또는 activity
   want: null,                    // 방금 만들어 곧 나타날 탭
   sideOpen: load('sideOpen', true), panelOpen: load('panelOpen', true), auxOpen: load('auxOpen', true),
@@ -253,6 +253,7 @@ function snapshot(s: Snapshot) {
   st.old = !!myVersion && s.version !== myVersion;
   st.awake = s.awake;
   st.projects = s.projects || [];
+  st.proposals = s.proposals || [];
   st.agents = s.agents;
   // 프로젝트가 처음 나온 순서대로 모은다.
   const groups = new Map();

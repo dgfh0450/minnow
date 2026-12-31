@@ -532,3 +532,6 @@ dialog.huge { width: 94vw; } .huge .image-view { height: 72vh; }
 dialog p.pre { white-space: pre-wrap; }
 #zoom { position: fixed; left: 50%; top: 50%; z-index: 90; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 9px; padding: 9px 18px; border: 1px solid var(--edge); border-radius: 99px; background: var(--raise); color: var(--muted); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .25s; } #zoom.on { opacity: 1; } #zoom b { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; } #zoom svg { width: 15px; height: 15px; }
 ul.notes { margin: 10px 0; padding-left: 18px; max-height: 40vh; overflow: auto; line-height: 1.55; } ul.notes li { margin: 4px 0; } dialog progress { width: 100%; }
+.compare { margin: 12px 0; }
+.compare .two > div { min-width: 0; }
+.compare pre { font: 12px/1.5 "Cascadia Mono", Menlo, Consolas, "Malgun Gothic", monospace; margin: 4px 0 0; padding: 8px 10px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 6px; user-select: text; }

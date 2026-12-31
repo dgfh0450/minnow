@@ -7,7 +7,7 @@ const FROM: Partial<Record<Kind, string>> = { question: tr('질문'), done: tr('
 interface Activity {
   key: string; at: number; todo: boolean; read: boolean; kind: ActivityView['status'];
   title: string; badge: string; line: string; where: string;
-  agent?: string; status?: Status; mail?: Message; from?: string; space?: string;
+  agent?: string; status?: Status; proposal?: number; mail?: Message; from?: string; space?: string;
 }
 interface ActivityRow extends Activity { when: string; on: boolean; picked: boolean; open: boolean }
 interface ReadMark { at: number; read?: boolean; gone?: boolean }
@@ -21,6 +21,8 @@ const A: ActivityView & { mail: Message[]; loading: boolean; again: boolean; rev
 /** 에이전트별 읽음 표시: {id: {at, read, gone}}. at이 지금 상태의 시각과 다르면 지난 일이다. */
 let marks = load<Record<string, ReadMark>>('activity', {});
 const showing = () => st.side === 'activity';
+/** 확인한 활동을 목록에서 뺄지. 지우지는 않으므로 끄면 다시 보인다. */
+const autoClear = () => load('activityAutoClear', true);
 
 function mark(id: string, change: Partial<ReadMark>) {
   const a = agent(id);
@@ -44,12 +46,14 @@ function activities() {
     out.push({ key: `agent:${a.id}`, agent: a.id, at: a.since, todo: ask, read: !ask && (m ? !!m.read : !a.attention), kind: ask ? 'attention' : bad ? 'failed' : 'done',
       title: nameOf(a), badge: ask ? tr('확인 필요') : bad ? tr('실패') : '', line: ask ? tr('승인이나 답을 기다리고 있습니다.') : bad ? a.note || tr('실패했습니다.') : a.note || oneLine(a.last_message), where: where(x), status: a.status });
   }
+  for (const p of st.proposals) out.push({ key: `proposal:${p.id}`, proposal: p.id, at: p.at, todo: true, read: false, kind: 'attention', title: proposer(p), badge: tr('승인 필요'), line: tr('프로젝트 설정을 바꾸자고 제안했습니다.'), where: folderName(p.root), from: p.agent });
   for (const m of A.mail) {
     const a = agent(m.from), todo = m.kind === 'question' && !m.answered && !!a && live(a), x = st.spaces.find(x => x.id === (a?.space ?? m.from));
     out.push({ key: `mail:${m.id}`, mail: m, at: m.at, todo, read: !todo && m.delivery === 'delivered', kind: todo ? 'attention' : m.kind === 'done' ? 'done' : 'all',
       title: a ? nameOf(a) : x?.title || (m.from === 'user' ? tr('나') : m.from), badge: todo ? tr('답 필요') : FROM[m.kind] || tr('메시지'), line: oneLine(m.body), where: where(x) || tr('받은 메시지'), from: a?.id, space: x?.id });
   }
-  return out.sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
+  // 방금 연 것은 읽는 동안 남겨 둔다.
+  return out.filter(e => !e.read || e.key === A.sel || !autoClear()).sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 }
 function shownActivities(all = activities()) {
   const q = A.q.trim().toLowerCase();
@@ -57,7 +61,7 @@ function shownActivities(all = activities()) {
     && (!q || [e.title, e.where, e.badge, e.mail?.body ?? e.line].some(s => s?.toLowerCase().includes(q))));
 }
 /** 종에 점을 찍을지. 메시지는 데몬이 센 수를 쓴다. */
-const unreadCount = () => st.inbox + activities().filter(e => e.agent && !e.read).length;
+const unreadCount = () => st.inbox + activities().filter(e => (e.agent || e.proposal) && !e.read).length;
 
 async function loadMail() {
   if (A.loading) { A.again = true; return; }
@@ -78,6 +82,7 @@ function showSide(which: State['side']) {
   // 이미 보고 있는 것을 다시 누르면 Orca처럼 왼쪽 패널을 접는다.
   if (st.side === which && st.sideOpen && !st.board) return toggleSide();
   st.side = which;
+  A.sel = null;
   store('side', which);
   if (!st.sideOpen) { st.sideOpen = true; store('sideOpen', true); }
   if (which === 'spaces') st.board = false;
@@ -108,6 +113,7 @@ async function markActs(list: Activity[], set: Mark) {
 
 function openAct(e: Activity) {
   A.sel = e.key;
+  if (e.proposal) { showProposal(e.proposal); return; }
   if (e.agent) {
     if (!e.todo) mark(e.agent, { read: true });
     const a = agent(e.agent);

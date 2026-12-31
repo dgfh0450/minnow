@@ -180,6 +180,8 @@ interface State {
   docs: Record<string, Doc[]>;
   board: Page | false;
   projects: ProjectRef[];
+  /** 승인을 기다리는 프로젝트 설정. */
+  proposals: Proposal[];
   side: 'spaces' | 'activity';
   want: string | null;
   sideOpen: boolean;

@@ -98,7 +98,7 @@ fn all() -> String {
         out += &format!("{}\n\n", <$t as TS>::decl(&cfg));
     )* } }
     add!(
-        proto::Status, proto::Tab, proto::Space, proto::Project, proto::When, proto::ProjectRef, proto::ProjectSet, proto::AgentInfo, proto::Kind,
+        proto::Status, proto::Tab, proto::Space, proto::Project, proto::When, proto::ProjectRef, proto::ProjectSet, proto::Proposal, proto::AgentInfo, proto::Kind,
         proto::Delivery, proto::Message, proto::NewAgent, proto::HookEvent, proto::AgentConf, proto::Config, proto::Mark, proto::Op, proto::ScreenData,
         proto::Snapshot, panel::Entry, panel::Change, panel::Changes, panel::File, panel::View, files::Files, files::Find, files::Hit, files::Found,
         github::Pr, github::Item, github::Task, github::Detail, graph::Pick, graph::Ref, graph::Commit, graph::Graph, graph::Detail, sessions::Session,

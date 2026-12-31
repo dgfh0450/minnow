@@ -153,12 +153,13 @@ function drawSide() {
   const gone = [...new Set([...all.map(projectKey), ...st.projects.map(p => p.root)])].filter(k => opts.hidden.includes(k)).map(k => ({ key: k, name: folderName(k), calls: all.some(x => projectKey(x) === k && tabsOf(x.id).some(calls)) }));
   const lost = space() && !st.filter && hiddenBy(space()!), n = filterCount();
   const cut = st.agents.filter(a => a.interrupted && a.status === 'sleeping');
-  part($('list'), [data, gone, lost, n, cut.map(a => [a.id, nameOf(a)]), opts, st.filter, all.length], () => {
+  part($('list'), [data, gone, lost, n, cut.map(a => [a.id, nameOf(a)]), st.proposals.map(p => [p.id, proposer(p)]), opts, st.filter, all.length], () => {
     const heads = data.filter(g => g.label), shut = heads.every(g => opts.folded.includes(g.key)), what = opts.group === 'project' ? tr('모든 프로젝트') : tr('모든 묶음');
     const out: HTMLElement[] = [h('div.section', {}, h('span.fill', {}, opts.group === 'project' ? tr('프로젝트@@목록') : tr('워크스페이스')),
       heads.length > 0 && !st.filter && iconButton(shut ? 'unfold-all' : 'fold-all', `${what} ${shut ? tr('펼치기') : tr('접기')}`, () => foldAll(heads.map(g => g.key), !shut), '.small'),
       h('span.options', {}, iconButton('sliders', n ? tr`워크스페이스 옵션 (필터 ${n}개 적용 중)` : tr('워크스페이스 옵션'), sideOptions, `.small${n ? '.on' : ''}`), n > 0 && h('span.count', {}, String(n))),
       iconButton('folder-plus', tr('프로젝트 추가'), addProjectMenu, '.small'), iconButton('plus', tr`새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
+    for (const p of st.proposals) out.push(h('div.lost.proposal', { title: p.root }, h('span', {}, tr`${proposer(p)}: ${folderName(p.root)} 설정 변경 제안`), h('button.btn.go', { onclick: () => showProposal(p.id) }, tr('확인하기'))));
     if (cut.length) out.push(h('div.lost.restore', { title: cut.map(a => `${st.spaces.find(x => x.id === a.space)?.title || ''} · ${nameOf(a)}`).join('\n') }, h('span', {}, tr`지난번에 열려 있던 에이전트 ${cut.length}개`), h('div.row', {},
       h('button.btn.go', { onclick: () => recover(true) }, tr('모두 이어서 열기')), h('button.btn', { title: tr('탭은 남아 있어 나중에 하나씩 열 수 있습니다'), onclick: () => recover(false) }, tr('닫기')))));
     if (lost) out.push(h('div.lost', {}, tr('보고 있는 워크스페이스가 숨겨져 있습니다.'), h('button.seg', { onclick: () => { if (lost === 'project') showProject(projectKey(space()!)); else resetFilters(); } }, lost === 'project' ? tr('표시') : tr('필터 재설정'))));
