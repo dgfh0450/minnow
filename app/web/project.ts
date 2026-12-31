@@ -9,7 +9,7 @@ const lastParent = () => load('projectParent', '') || (st.projects[0] ? upper(st
 
 /** 왼쪽 목록에서: 메뉴로 고른다. */
 function addProjectMenu(e: MouseEvent) {
-  menu(e, [[tr('폴더 찾아보기…'), () => browseProject().then(revealProject)], [tr('URL에서 복제…'), () => cloneProject().then(revealProject)]]);
+  menu(e, [[tr('폴더 찾아보기…'), () => browseProject().then(revealProject)], [tr('URL에서 복제…'), () => cloneProject().then(revealProject)], '-', [tr('새 그룹…'), () => editCluster()]]);
 }
 /** 다른 창에서: 고르는 창을 띄우고 추가한 프로젝트의 경로를 돌려준다. */
 async function addProject() {
@@ -21,16 +21,23 @@ async function addProject() {
   await whenClosed(d);
   return root;
 }
+const homeSpace = (root: string) => st.spaces.find(x => !x.linked && projectKey(x) === root);
 /** 추가한 프로젝트가 필터나 접힘에 가려지지 않게 한다. */
 function revealProject(root: string | null) {
   if (!root) return;
+  // 원래 폴더의 카드를 연다. 아직 데몬에서 오지 않았으면 오는 대로 연다.
+  const home = homeSpace(root);
+  st.wantRoot = home ? null : root;
+  if (!home) setTimeout(() => { if (st.wantRoot === root) st.wantRoot = null; }, 5000);
   opts.hidden = opts.hidden.filter(k => k !== root);
-  opts.folded = opts.folded.filter(k => k !== root);
+  const c = clusterOf(root);
+  opts.folded = opts.folded.filter(k => k !== root && k !== (c && clusterKey(c.id)));
   if (opts.only.length && !opts.only.includes(root)) opts.only = [...opts.only, root];
   store('opts', opts);
   if (!st.sideOpen || st.side !== 'spaces') showSide('spaces');
   drawSide();
   [...$('list').querySelectorAll<HTMLElement>('.project')].find(el => el.dataset.key === root)?.scrollIntoView({ block: 'nearest' });
+  if (home) selectSpace(home.id);
 }
 
 /**
@@ -121,7 +128,7 @@ async function importWorktrees(roots: string[], asked = false) {
 async function confirmProject(root: string) {
   let v;
   try { v = await send('project', { cwd: root, set: null }); } catch (e) { fail(e); return null; }
-  if (v.registered) { toast(tr`${folderName(v.root)}: 이미 추가된 프로젝트입니다`); await importWorktrees([v.root]); return v.root; }
+  if (v.registered) { toast(tr`${folderName(v.root)}: 이미 추가된 프로젝트입니다`); await register(v.root); await importWorktrees([v.root]); return v.root; }
   const where = h('input', { value: v.project.worktrees, spellcheck: false });
   const ok = await whenClosed(dialog(tr('프로젝트 추가'), [h('div.picked', {}, icon('folder'), h('span', {}, h('b', {}, folderName(v.root)), h('small', {}, v.root))), field(tr('worktree를 둘 폴더'), where)],
     { ok: tr('프로젝트 추가'), submit: async () => await register(v.root, { worktrees: where.value.trim() || null }) !== undefined }));
@@ -180,8 +187,10 @@ async function cloneProject() {
   return done;
 }
 
+/** 지워야 할 worktree나 닫아야 할 탭이 남았는지. 빈 기본 작업 공간은 프로젝트와 함께 빠진다. */
+const inUse = (root: string) => st.spaces.some(x => projectKey(x) === root && (x.linked || st.agents.some(a => a.space === x.id)));
 async function removeProject(root: string) {
-  if (st.spaces.some(x => projectKey(x) === root)) return toast(tr('이 프로젝트의 워크스페이스를 먼저 닫거나 지워 주세요'), true);
+  if (inUse(root)) return toast(tr('이 프로젝트의 워크스페이스를 먼저 닫거나 지워 주세요'), true);
   if (await ask(tr`${folderName(root)}을(를) 제거할까요?`, tr`${root}\n\nminnow 목록에서만 뺍니다. 파일은 디스크에 남으므로 나중에 다시 추가할 수 있습니다.`, tr('제거'), true)) act('drop_project', { root });
 }
 

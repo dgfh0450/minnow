@@ -66,11 +66,11 @@ A desktop notification appears when Claude waits for approval or an answer, fini
 
 The bell shows Activity in the left sidebar: agents that need attention or have finished, and messages you received. You can answer questions right there. Items you've checked disappear from the list. You can turn this off in Settings under Notifications.
 
-Add projects with the button above the left list. Pick a folder on your computer or clone a Git address. You can open a folder that isn't a repository, but Git features such as worktrees don't work there. If the repository already has worktrees, for example from Orca, you can choose which ones to import. For a project you already added, right-click it and choose "Import existing worktrees".
+Add projects with the button above the left list. Pick a folder on your computer or clone a Git address. Its original folder then appears as the default workspace, where you can open an agent or terminal on the branch that is checked out. You can open a folder that isn't a repository, but Git features such as worktrees don't work there. If the repository already has worktrees, for example from Orca, you can choose which ones to import. For a project you already added, right-click it and choose "Import existing worktrees".
 
 Click memory or ports in the status bar to see them by worktree. Memory is measured every 10 seconds only while the window is visible, and ports only while the list is open.
 
-The options button above the left list controls grouping, sorting, card layout, and filters. Drag projects to reorder them, and hide them from their menu.
+The options button above the left list controls grouping, sorting, card layout, and filters. Drag projects to reorder them, and hide them from their menu. If you have many projects, collect them into groups. Create one with "New group" from the add project button. To move a project in or out, drag it onto the group name or use "Move to group" in its menu. Groups appear only when the list is grouped by project.
 "History" in the right panel finds and resumes the conversations Claude Code keeps in `~/.claude/projects`.
 
 The Git graph (`Y`, the graph button on a worktree card, or "Graph" in the "Changes" panel) shows how branches split and merge. Use the filter to show the current branch, all branches, or selected branches. Click a commit to see its files, and a file to see its diff. Branches open in a worktree show the agent's status, and clicking one takes you there. The graph is view-only and never changes the repository.

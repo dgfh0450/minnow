@@ -6,17 +6,19 @@ const load = <T>(k: string, v: T): T => { try { return JSON.parse(localStorage[k
 type SideGroup = 'none' | 'project' | 'pr' | 'status';
 type SideSort = 'name' | 'smart' | 'recent' | 'manual';
 type ShowKey = 'status' | 'branch' | 'pr' | 'issue' | 'memo' | 'activity' | 'memory';
+/** 사용자가 이름을 붙여 모은 프로젝트들. 프로젝트 하나는 한 그룹에만 든다. */
+interface Cluster { id: string; name: string; roots: string[] }
 interface SideOpts {
   group: SideGroup; sort: SideSort; projects: 'manual' | 'recent'; card: 'detail' | 'compact'; agents: 'full' | 'compact';
   show: Record<ShowKey, boolean>;
   hideSleeping: boolean; keepDefault: boolean; hideDefault: boolean; hideDetached: boolean; hideCli: boolean;
-  only: string[]; hidden: string[]; order: string[]; spaceOrder: string[]; folded: string[]; pinned: string[];
+  only: string[]; hidden: string[]; order: string[]; spaceOrder: string[]; folded: string[]; pinned: string[]; clusters: Cluster[];
 }
 const OPTS: SideOpts = {
   group: 'project', sort: 'smart', projects: 'manual', card: 'detail', agents: 'full',
   show: { status: true, branch: true, pr: true, issue: true, memo: true, activity: true, memory: true },
   hideSleeping: false, keepDefault: true, hideDefault: false, hideDetached: false, hideCli: false,
-  only: [], hidden: [], order: [], spaceOrder: [], folded: [], pinned: [],
+  only: [], hidden: [], order: [], spaceOrder: [], folded: [], pinned: [], clusters: [],
 };
 const opts: SideOpts = (() => {
   let old: Partial<SideOpts> = {};
@@ -71,7 +73,7 @@ const SORTS: Record<Exclude<SideSort, 'manual'>, (a: Space, b: Space) => number>
   smart: (a, b) => Number(tabsOf(b.id).some(calls)) - Number(tabsOf(a.id).some(calls)) || activity(b) - activity(a),
 };
 let lastOrder: string[] = [];
-interface SideList { key: string; label: string; spaces: Space[]; git?: boolean; project?: boolean }
+interface SideList { key: string; label: string; spaces: Space[]; git?: boolean; project?: boolean; cluster?: string | undefined }
 /** 카드 하나와 묶음 하나에서 화면에 그리는 것. 바뀌었는지도 이것으로 안다. */
 interface Card {
   id: string; title: string; on: boolean; attention: boolean; pin: boolean; muted: boolean; when: string | undefined; top: Status | undefined;
@@ -79,7 +81,9 @@ interface Card {
   pr: { n: number; title: string; bad: boolean; state: string } | null | false; shells: number; shellMem: string | false;
   agents: { id: string; tab: Tab; cli: Cli; status: Status; name: string; line: [string, string]; model: string; mem: string | false; when: string; bold: boolean; on: boolean }[];
 }
-interface SideGroupRow { key: string; label: string; git: boolean | undefined; project: boolean | undefined; folded: boolean; count: number; calls: boolean; spaces: Card[] }
+interface SideGroupRow { key: string; label: string; git: boolean | undefined; project: boolean | undefined; cluster: string | undefined; folded: boolean; count: number; calls: boolean; spaces: Card[] }
+const clusterOf = (root: string) => opts.clusters.find(c => c.roots.includes(root));
+const clusterKey = (id: string) => `cluster:${id}`;
 /** 화면에 보이는 순서대로의 묶음. */
 function sideGroups(): SideList[] {
   let list = st.spaces.filter(x => !hiddenBy(x) && matches(x));
@@ -96,8 +100,10 @@ function sideGroups(): SideList[] {
     const keys = [...[...new Set(st.spaces.map(projectKey))].filter(k => list.some(x => projectKey(x) === k)), ...empty];
     if (opts.projects === 'recent') keys.sort((a, b) => Math.max(0, ...list.filter(x => projectKey(x) === b).map(activity)) - Math.max(0, ...list.filter(x => projectKey(x) === a).map(activity)));
     else keys.sort(byOrder(opts.order, k => k));
+    // 그룹에 든 것이 먼저, 나머지가 그 아래다.
+    keys.sort(byOrder(opts.clusters.map(c => c.id), k => clusterOf(k)?.id || ''));
     for (const k of keys) m.set(k, list.filter(x => projectKey(x) === k));
-    groups = [...m].map(([key, spaces]) => ({ key, label: folderName(key), spaces, git: spaces.length ? !!spaces[0]?.root : !st.projects.find(p => p.root === key)?.folder, project: true }));
+    groups = [...m].map(([key, spaces]) => ({ key, label: folderName(key), spaces, git: spaces.length ? !!spaces[0]?.root : !st.projects.find(p => p.root === key)?.folder, project: true, cluster: clusterOf(key)?.id }));
   } else if (opts.group === 'none') groups = [{ key: '', label: '', spaces: list }];
   else {
     const left = new Set(list);
@@ -111,7 +117,7 @@ function sideGroups(): SideList[] {
   return groups;
 }
 /** 접힌 묶음은 뺀, 단축키로 옮겨 다닐 순서. */
-const shownSpaces = () => sideGroups().filter(g => !opts.folded.includes(g.key) || st.filter).flatMap(g => g.spaces.map(x => x.id));
+const shownSpaces = () => sideGroups().filter(g => st.filter || !(opts.folded.includes(g.key) || (g.cluster && opts.folded.includes(clusterKey(g.cluster))))).flatMap(g => g.spaces.map(x => x.id));
 
 const matches = (x: Space) => {
   const q = st.filter.toLowerCase();
@@ -139,7 +145,7 @@ function drawSide() {
   $('list').hidden = $('search-box').hidden = showing();
   if (showing()) return drawActivity();
   const muted = load<string[]>('muted', []), groups = sideGroups(), s = opts.show, all = st.spaces;
-  const data = groups.map((g): SideGroupRow => ({ key: g.key, label: g.label, git: g.git, project: g.project, folded: opts.folded.includes(g.key) && !st.filter, count: g.spaces.length,
+  const data = groups.map((g): SideGroupRow => ({ key: g.key, label: g.label, git: g.git, project: g.project, cluster: g.cluster, folded: opts.folded.includes(g.key) && !st.filter, count: g.spaces.length,
     calls: g.spaces.some(x => tabsOf(x.id).some(calls)), spaces: g.spaces.map((x): Card => {
       const tabs = tabsOf(x.id), agents = tabs.filter(a => a.tab === 'claude'), top = urgent(tabs), low = auxOf(x.id);
       const listed = opts.agents === 'full' ? [...agents, ...tabs.filter(a => a.tab !== 'claude'), ...(low ? [low] : [])] : agents;
@@ -156,17 +162,27 @@ function drawSide() {
   part($('list'), [data, gone, lost, n, cut.map(a => [a.id, nameOf(a)]), st.proposals.map(p => [p.id, proposer(p)]), opts, st.filter, all.length], () => {
     const heads = data.filter(g => g.label), shut = heads.every(g => opts.folded.includes(g.key)), what = opts.group === 'project' ? tr('모든 프로젝트') : tr('모든 묶음');
     const out: HTMLElement[] = [h('div.section', {}, h('span.fill', {}, opts.group === 'project' ? tr('프로젝트@@목록') : tr('워크스페이스')),
-      heads.length > 0 && !st.filter && iconButton(shut ? 'unfold-all' : 'fold-all', `${what} ${shut ? tr('펼치기') : tr('접기')}`, () => foldAll(heads.map(g => g.key), !shut), '.small'),
+      heads.length > 0 && !st.filter && iconButton(shut ? 'unfold-all' : 'fold-all', `${what} ${shut ? tr('펼치기') : tr('접기')}`, () => foldAll([...heads.map(g => g.key), ...(shut ? opts.clusters.map(c => clusterKey(c.id)) : [])], !shut), '.small'),
       h('span.options', {}, iconButton('sliders', n ? tr`워크스페이스 옵션 (필터 ${n}개 적용 중)` : tr('워크스페이스 옵션'), sideOptions, `.small${n ? '.on' : ''}`), n > 0 && h('span.count', {}, String(n))),
       iconButton('folder-plus', tr('프로젝트 추가'), addProjectMenu, '.small'), iconButton('plus', tr`새 작업 (${keyName('N')})`, () => newWork(), '.small'))];
     for (const p of st.proposals) out.push(h('div.lost.proposal', { title: p.root }, h('span', {}, tr`${proposer(p)}: ${folderName(p.root)} 설정 변경 제안`), h('button.btn.go', { onclick: () => showProposal(p.id) }, tr('확인하기'))));
     if (cut.length) out.push(h('div.lost.restore', { title: cut.map(a => `${st.spaces.find(x => x.id === a.space)?.title || ''} · ${nameOf(a)}`).join('\n') }, h('span', {}, tr`지난번에 열려 있던 에이전트 ${cut.length}개`), h('div.row', {},
       h('button.btn.go', { onclick: () => recover(true) }, tr('모두 이어서 열기')), h('button.btn', { title: tr('탭은 남아 있어 나중에 하나씩 열 수 있습니다'), onclick: () => recover(false) }, tr('닫기')))));
     if (lost) out.push(h('div.lost', {}, tr('보고 있는 워크스페이스가 숨겨져 있습니다.'), h('button.seg', { onclick: () => { if (lost === 'project') showProject(projectKey(space()!)); else resetFilters(); } }, lost === 'project' ? tr('표시') : tr('필터 재설정'))));
-    for (const g of data) {
-      if (g.label) out.push(groupHead(g));
+    const rows = (g: SideGroupRow) => {
+      const out: HTMLElement[] = g.label ? [groupHead(g)] : [];
       if (!g.folded) out.push(...g.spaces.map(x => card(x, g)), ...(g.project && !g.spaces.length ? [h('button.first', { onclick: () => newWork(g.key) }, icon('plus'), g.git ? tr('첫 작업 시작') : tr('이 폴더에서 에이전트 열기'))] : []));
+      return out;
+    };
+    if (opts.group === 'project') for (const c of opts.clusters) {
+      const inside = data.filter(g => g.cluster === c.id);
+      if (!inside.length && (st.filter || opts.only.length)) continue;
+      out.push(clusterHead(c, inside));
+      if (opts.folded.includes(clusterKey(c.id)) && !st.filter) continue;
+      if (inside.length) out.push(h('div.cluster-in', {}, inside.flatMap(rows)));
+      else if (!c.roots.some(r => knownRoots().includes(r))) out.push(h('small.cluster-none', { 'data-into': c.id }, tr('프로젝트를 여기로 끌어 오세요.')));
     }
+    out.push(...data.filter(g => !g.cluster).flatMap(rows));
     if (!data.length) out.push(h('div.empty', {}, st.filter ? tr('맞는 워크스페이스가 없습니다') : !all.length ? [tr('아직 작업이 없습니다'), h('button.seg', { onclick: () => addProject().then(revealProject) }, tr('프로젝트 추가'))]
       : gone.length && !n ? tr('모든 프로젝트가 숨겨져 있습니다. 아래 목록을 펼쳐 프로젝트를 표시하세요.') : [tr('필터에 맞는 워크스페이스가 없습니다'), h('button.seg', { onclick: resetFilters }, tr('필터 재설정'))]));
     if (gone.length) out.push(h('details.gone', { open: st.goneOpen || !data.length, ontoggle: e => { st.goneOpen = e.target.open; } }, h('summary', {}, tr`프로젝트 ${gone.length}개 숨김`, gone.some(g => g.calls) && h('span.dot.needs_approval', { title: tr('확인이 필요한 에이전트가 있습니다') })),
@@ -183,15 +199,70 @@ function hideProject(k: string) {
   toast(tr`${folderName(k)} 숨김\n터미널과 에이전트는 계속 실행됩니다. 목록 맨 아래에서 다시 표시할 수 있습니다.`);
 }
 
+// ── 프로젝트 그룹 ──────────────────────────────────────
+
+const knownRoots = () => [...new Set([...st.spaces.filter(x => x.path).map(projectKey), ...st.projects.map(p => p.root)])];
+/** 프로젝트를 그룹에 넣는다. id가 없으면 그룹에서 뺀다. */
+function moveToCluster(root: string, id?: string) {
+  if (clusterOf(root)?.id === id) return;
+  setOpt('clusters', opts.clusters.map(c => ({ ...c, roots: [...c.roots.filter(r => r !== root), ...(c.id === id ? [root] : [])] })));
+}
+/** 그룹을 새로 만들거나 이름과 프로젝트를 고친다. */
+function editCluster(c?: Cluster, first?: string) {
+  const known = knownRoots().sort((a, b) => folderName(a).localeCompare(folderName(b), LANG)), picked = new Set(c ? c.roots : first ? [first] : []);
+  const name = h('input', { value: c?.name || '', placeholder: tr('예: 회사, 개인'), spellcheck: false, 'aria-label': tr('그룹 이름') });
+  const d = dialog(c ? tr('그룹 고치기') : tr('새 그룹'), [h('label', {}, tr('그룹 이름'), name), known.length > 0 && h('div.cluster-pick', {}, h('small.dim', {}, tr('넣을 프로젝트')), known.map(k => {
+    const other = clusterOf(k);
+    return toggle(folderName(k), picked.has(k), on => { if (on) picked.add(k); else picked.delete(k); }, other && other.id !== c?.id ? tr`지금 그룹: ${other.name}` : upper(k));
+  }))], { ok: c ? tr('저장') : tr('만들기'), submit: () => {
+    const text = name.value.trim();
+    if (!text) { name.focus(); return false; }
+    const next: Cluster = { id: c?.id || crypto.randomUUID(), name: text, roots: [...picked] };
+    const rest = opts.clusters.map(o => (o.id === next.id ? next : { ...o, roots: o.roots.filter(r => !picked.has(r)) }));
+    opts.group = 'project';
+    setOpt('clusters', c ? rest : [...rest, next]);
+    return true;
+  } });
+  name.focus();
+  name.select();
+  return d;
+}
+async function removeCluster(c: Cluster) {
+  if (c.roots.length && !await ask(tr`"${c.name}" 그룹을 지울까요?`, tr('묶음만 없어집니다. 안에 있던 프로젝트와 worktree는 목록에 그대로 남습니다.'), tr('그룹 삭제'))) return;
+  opts.folded = opts.folded.filter(k => k !== clusterKey(c.id));
+  setOpt('clusters', opts.clusters.filter(o => o.id !== c.id));
+}
+function clusterHead(c: Cluster, inside: SideGroupRow[]) {
+  const key = clusterKey(c.id), folded = opts.folded.includes(key) && !st.filter;
+  const more = (e: MouseEvent) => menu(e, [[tr('그룹 고치기…'), () => editCluster(c)], '-', [tr('그룹 삭제'), () => removeCluster(c), '', true]]);
+  const el = h('div.project.cluster', { 'data-into': c.id, onclick: () => foldAll([key], !folded), oncontextmenu: more }, icon(folded ? 'right' : 'down'), h('span.name', { title: c.name }, c.name),
+    folded && inside.some(g => g.calls) && h('span.dot.needs_approval', { title: tr('확인이 필요한 에이전트가 있습니다') }), h('small', {}, String(inside.length)), iconButton('more', tr('더 보기'), more, '.small'));
+  movable(el, 'cluster', c.id, order => setOpt('clusters', [...opts.clusters].sort(byOrder(order, o => o.id))));
+  return el;
+}
+/** 프로젝트 메뉴의 "그룹으로 이동"에서 이어지는 메뉴. */
+function clusterMenu(e: MouseEvent, root: string) {
+  const now = clusterOf(root);
+  menu(e, [...opts.clusters.filter(c => c !== now).map((c): MenuItem => [c.name, () => moveToCluster(root, c.id)]), '-', [tr('새 그룹…'), () => editCluster(undefined, root)], now && [tr`"${now.name}"에서 빼기`, () => moveToCluster(root)]]);
+}
+
 function groupHead(g: SideGroupRow) {
   const fold = () => setOpt('folded', g.folded ? opts.folded.filter(k => k !== g.key) : [...opts.folded, g.key]);
   const more = (e: MouseEvent) => menu(e, [
     [tr('새 작업'), () => newWork(g.key)], g.git && [tr('프로젝트 설정'), () => projectSettings(g.key)], g.git && [tr('기존 worktree 가져오기…'), () => importWorktrees([g.key], true)], [tr('폴더 열기'), () => invoke('open_outside', { target: g.key, reveal: false }).catch(fail)], '-',
-    [tr('이 프로젝트만 보기'), () => setOpt('only', [g.key])], [tr('사이드바에서 숨기기'), () => hideProject(g.key)], !g.count && '-', !g.count && [tr('프로젝트 제거'), () => removeProject(g.key), '', true]]);
+    [tr('그룹으로 이동…'), () => clusterMenu(e, g.key)], [tr('이 프로젝트만 보기'), () => setOpt('only', [g.key])], [tr('사이드바에서 숨기기'), () => hideProject(g.key)], !inUse(g.key) && '-', !inUse(g.key) && [tr('프로젝트 제거'), () => removeProject(g.key), '', true]]);
   const el = h('div.project', { 'data-key': g.key, onclick: fold, title: g.project ? g.key : '', oncontextmenu: g.project ? more : undefined }, g.project ? badge(g.label) : icon(g.folded ? 'right' : 'down'),
     h('span.name', {}, g.label), g.folded && g.calls && h('span.dot.needs_approval'), (g.folded || !g.project) && h('small', {}, String(g.count)),
     g.project && [iconButton('more', tr('더 보기'), more, '.small'), iconButton('plus', tr('이 프로젝트에 새 작업'), () => newWork(g.key), '.small')]);
-  if (g.project) movable(el, 'project', g.key, order => { opts.projects = 'manual'; setOpt('order', order); });
+  if (g.project) movable(el, 'project', g.key, (order, to) => {
+    // 그룹 이름에 놓으면 그 그룹에 넣고, 다른 프로젝트 옆에 놓으면 그 프로젝트의 그룹을 따른다.
+    if (to.dataset.into) return moveToCluster(g.key, to.dataset.into);
+    opts.projects = 'manual';
+    opts.order = order;
+    store('opts', opts);
+    moveToCluster(g.key, clusterOf(to.dataset.id!)?.id);
+    drawSide();
+  });
   return el;
 }
 
@@ -223,24 +294,25 @@ function card(x: Card, g: SideGroupRow) {
 }
 
 /** 끌어서 순서 바꾸기. 파일 끌어다 놓기와 겹치지 않게 포인터로 직접 다룬다. */
-function movable(el: HTMLElement, type: 'project' | 'space', id: string, done: (order: string[]) => void, within = '') {
+function movable(el: HTMLElement, type: 'project' | 'space' | 'cluster', id: string, done: (order: string[], to: HTMLElement) => void, within = '') {
   Object.assign(el.dataset, { move: `${type}:${within}`, id });
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0 || (e.target as HTMLElement).closest<HTMLElement>('.icon')) return;
     const y = e.clientY;
     let to: HTMLElement | null = null, after = false;
     const peers = () => [...$('list').querySelectorAll<HTMLElement>('[data-move]')].filter(p => p.dataset.move === el.dataset.move);
-    const clean = () => peers().forEach(p => p.classList.remove('before', 'after'));
+    const spots = () => [...peers(), ...(type === 'project' ? $('list').querySelectorAll<HTMLElement>('[data-into]') : [])];
+    const clean = () => spots().forEach(p => p.classList.remove('before', 'after', 'into'));
     const move = (e: PointerEvent) => {
       if (!st.dragging && Math.abs(e.clientY - y) < 6) return;
       st.dragging = true;
       el.classList.add('moving');
       clean();
-      to = peers().find(p => { const r = p.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; }) || null;
+      to = spots().find(p => { const r = p.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom; }) || null;
       if (!to) return;
       const r = to.getBoundingClientRect();
       after = e.clientY > r.top + r.height / 2;
-      to.classList.add(after ? 'after' : 'before');
+      to.classList.add(type === 'project' && to.dataset.into ? 'into' : after ? 'after' : 'before');
     };
     const end = (up: PointerEvent) => {
       removeEventListener('pointermove', move);
@@ -258,8 +330,8 @@ function movable(el: HTMLElement, type: 'project' | 'space', id: string, done: (
       if (up.type !== 'pointerup' || !to || to === el) return drawSide();
       ids.splice(ids.indexOf(id), 1);
       ids.splice(ids.indexOf(to.dataset.id!) + Number(after), 0, id);
-      const old = type === 'project' ? opts.order : opts.spaceOrder;
-      done([...ids, ...old.filter(k => !ids.includes(k))]);
+      const old = type === 'project' ? opts.order : type === 'space' ? opts.spaceOrder : [];
+      done([...ids, ...old.filter(k => !ids.includes(k))], to);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', end);

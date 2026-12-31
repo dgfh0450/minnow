@@ -86,6 +86,7 @@ const st: State = {
   projects: [], proposals: [],
   side: load<'spaces' | 'activity'>('side', 'spaces'),  // 왼쪽 패널: spaces 또는 activity
   want: null,                    // 방금 만들어 곧 나타날 탭
+  wantRoot: null,                // 방금 추가해 곧 열 프로젝트
   sideOpen: load('sideOpen', true), panelOpen: load('panelOpen', true), auxOpen: load('auxOpen', true),
   view: load<PanelView>('view', 'files'),
   shared: [], open: new Set(), rows: [], changes: null, changesError: null, panelSpace: null, picked: null,
@@ -267,6 +268,8 @@ function snapshot(s: Snapshot) {
     st.board = false;
     setTimeout(() => main.focus());
   }
+  const home = st.wantRoot && homeSpace(st.wantRoot);
+  if (home) { st.wantRoot = null; st.space = home.id; st.board = false; act('visit', { space: home.id }); }
   if (!space()) st.space = (st.spaces.find(x => !hiddenBy(x)) || st.spaces[0])?.id ?? null;
   const [m, x] = focused || [];
   if (s.screen?.agent === m || !m) main.show(s.screen?.frame ?? null, m);

@@ -39,7 +39,11 @@ cli: boolean,
 /**
  * minnow 밖에서 만든 worktree를 가져온 것인지.
  */
-adopted: boolean, };
+adopted: boolean, 
+/**
+ * 프로젝트의 기본 작업 공간(원래 폴더)인지. 탭이 없어도 목록에 남는다.
+ */
+kept: boolean, };
 
 type Project = { worktrees: string, 
 /**

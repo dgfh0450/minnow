@@ -2,6 +2,12 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.14.2 (2026-12-31)
+
+- You can collect projects into groups in the left list. Choose "New group" from the add project button, then pick a name and projects. You can also drag a project onto a group, or right-click it and choose "Move to group". Groups can be collapsed and dragged into a different order. Deleting a group keeps its projects.
+- When you add a project, its original repository folder now appears in the list as the default workspace and opens right away, as in Orca. No new folder is made, and it uses the branch that is checked out. No agent starts by itself.
+- On a Mac, the refresh button and the panel button at the top right no longer overlap.
+
 ## 0.14.1 (2026-12-31)
 
 - The agent starts right away in a new worktree, and the setup script runs in a setup tab next to it. To make it wait, turn on "Start the agent after the setup script finishes" in the project settings. Projects that already have a script keep waiting.

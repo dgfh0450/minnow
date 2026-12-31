@@ -184,6 +184,7 @@ interface State {
   proposals: Proposal[];
   side: 'spaces' | 'activity';
   want: string | null;
+  wantRoot: string | null;
   sideOpen: boolean;
   panelOpen: boolean;
   auxOpen: boolean;

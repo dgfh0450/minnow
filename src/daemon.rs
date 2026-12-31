@@ -224,7 +224,7 @@ impl State {
         Ok(a.info.id.clone())
     }
 
-    /// 목록에서 지운다. worktree가 아닌 작업 공간은 마지막 탭과 함께 사라진다.
+    /// 목록에서 지운다. worktree나 프로젝트의 기본 작업 공간이 아니면 마지막 탭과 함께 사라진다.
     fn drop_agent(&mut self, home: &Path, id: &str) {
         let Some(i) = self.agents.iter().position(|a| a.info.id == id) else { return };
         let space = self.agents.remove(i).info.space;
@@ -232,7 +232,7 @@ impl State {
         setup::remove(home, id);
         self.messages.retain(|m| m.to != id);
         let empty = !self.agents.iter().any(|a| a.info.space == space);
-        self.spaces.retain(|x| x.id != space || !empty || (x.linked && !x.path.as_os_str().is_empty()));
+        self.spaces.retain(|x| x.id != space || !empty || x.kept || (x.linked && !x.path.as_os_str().is_empty()));
         self.touch();
     }
 
@@ -2237,14 +2237,21 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             if let (Some(from), Some(set)) = (from, &set) {
                 return propose(d, from, key, &root, set.clone());
             }
-            d.update(|s| {
+            // 사용자가 프로젝트를 추가하면 원래 폴더를 기본 작업 공간으로 보여 준다.
+            let added = set.as_ref().is_some_and(|x| x.folder || !apply_project(None, x.clone()) || !d.lock().projects.contains_key(&key));
+            let v = d.update(|s| {
                 if let Some(x) = set {
                     apply_project(Some(s.projects.entry(key.clone()).or_insert_with(|| default_project(&root))), x);
                 }
                 let known = s.projects.get(&key);
                 let project = known.cloned().unwrap_or_else(|| default_project(&root));
                 json!({ "root": key, "registered": known.is_some(), "project": project })
-            })
+            });
+            if added {
+                let id = ensure_space(d, &root, false)?;
+                d.update(|s| s.find_space(&id).map(|x| x.kept = true))?;
+            }
+            v
         }
         Op::Decide { id, apply } => {
             if from.is_some() {
@@ -2271,9 +2278,12 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                 bail!("{}", t!("프로젝트는 사용자만 제거할 수 있음"));
             }
             d.update(|s| {
-                if s.spaces.iter().any(|x| x.root.as_ref().unwrap_or(&x.path) == Path::new(&root)) {
+                let mine = |x: &Space| x.root.as_ref().unwrap_or(&x.path) == Path::new(&root);
+                // 탭이 없는 기본 작업 공간은 프로젝트와 함께 뺀다.
+                if s.spaces.iter().any(|x| mine(x) && (x.linked || s.agents.iter().any(|a| a.info.space == x.id))) {
                     bail!("{}", t!("이 프로젝트의 워크스페이스를 먼저 닫거나 지워야 함"));
                 }
+                s.spaces.retain(|x| !mine(x));
                 s.proposals.retain(|p| p.root != root);
                 s.projects.remove(&root).map(drop).context(t!("등록되지 않은 프로젝트"))
             })?;

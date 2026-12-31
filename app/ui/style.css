@@ -95,6 +95,9 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 .badge { font-size: 9px; font-weight: 700; padding: 1px 3px; border-radius: 4px; background: var(--badge); color: var(--badge-text); }
 .project .icon { opacity: 0; }
 .project:hover .icon, .project .icon:focus-visible { opacity: 1; }
+.project.cluster { color: var(--muted); font-size: 12px; min-height: 32px; padding-block: 8px 4px; } .cluster-in { margin-left: 10px; padding-left: 3px; border-left: 1px solid var(--line); }
+.cluster-none { display: block; padding: 2px 8px 8px 28px; color: var(--muted); } .cluster-pick { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; max-height: 40vh; overflow: auto; }
+.into { border-radius: 6px; box-shadow: inset 0 0 0 2px var(--accent); }
 .moving { opacity: .5; }
 .before { box-shadow: 0 -2px var(--accent); } .after { box-shadow: 0 2px var(--accent); }
 .gone { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 6px; color: var(--muted); }
@@ -153,7 +156,7 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 #center { grid-area: 1 / 4 / 3 / 5; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); border-left: 1px solid var(--frame); }
 #tabs { height: 32px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px; overflow: hidden; }
 .no-panel #tabs { padding-right: 130px; }
-.mac .no-panel #tabs { padding-right: 6px; }
+.mac .no-panel #tabs { padding-right: 42px; }
 .tab { display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 4px 0 8px; border-radius: 6px; color: var(--muted); min-width: 60px; max-width: 230px; flex: 0 1 auto; }
 /* 너비는 제목에 맞추고(88~220px), 자리가 모자라면 긴 것부터 줄인다. 그래도 넘치면 옆으로 넘긴다. */
 .strip { display: flex; gap: 4px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .strip::-webkit-scrollbar { display: none; }
@@ -213,7 +216,8 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 
 #panel { grid-area: 1 / 6 / 3 / 7; background: var(--panel); border-left: 1px solid var(--frame); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #panel-head { flex: none; padding: 32px 8px 0; }
-.mac #panel-head { padding-top: 0; }
+/* Mac은 창 단추가 왼쪽에 있어 맨 위 줄을 쓴다. 오른쪽 끝은 패널 단추 자리다. */
+.mac #panel-head { padding-top: 0; } .mac #panel-head .bar:first-child { height: 32px; padding-right: 32px; }
 #panel-head .bar { display: flex; align-items: center; gap: 4px; height: 38px; }
 #panel-head .bar.line { height: 28px; padding-left: 4px; font-weight: 600; gap: 8px; }
 #panel-head .fill { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -353,6 +357,8 @@ dialog details summary { color: var(--muted); font-size: 12px; } dialog details 
 .f.naming input { flex: 1; min-width: 0; height: 21px; border: 1px solid var(--accent); border-radius: 4px; background: var(--input); color: var(--text); font: inherit; padding: 0 5px; outline: 0; user-select: text; }
 #panel { container-type: inline-size; } #panel-head .bar .seg { flex: none; }
 @container (max-width: 345px) { #panel-head .bar .seg { padding: 0 7px; } #panel-head .bar .seg:not(.on) .t { display: none; } }
+@container (max-width: 385px) { .mac #panel-head .bar .seg:not(.on) .t { display: none; } }
+@container (max-width: 270px) { .mac #panel-head .bar:first-child .seg { padding: 0 4px; gap: 3px; } .mac #panel-head .bar:first-child .t { display: none; } }
 .flags .find { padding-right: 88px; } .flags > span { position: absolute; right: 4px; top: 4px; display: flex; gap: 2px; }
 .flag { min-width: 24px; height: 20px; text-align: center; border-radius: 4px; font-size: 11px; color: var(--muted); } .flag:hover { background: var(--btn); } .flag.on { background: var(--flag); color: #fff; }
 .chip.small { height: 26px; margin-bottom: 5px; font-size: 12px; }

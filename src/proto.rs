@@ -99,6 +99,9 @@ pub struct Space {
     /// minnow 밖에서 만든 worktree를 가져온 것인지.
     #[serde(default)]
     pub adopted: bool,
+    /// 프로젝트의 기본 작업 공간(원래 폴더)인지. 탭이 없어도 목록에 남는다.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
