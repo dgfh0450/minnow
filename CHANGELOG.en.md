@@ -7,14 +7,11 @@
 - You can collect projects into groups in the left list. Choose "New group" from the add project button, then pick a name and projects. You can also drag a project onto a group, or right-click it and choose "Move to group". Groups can be collapsed and dragged into a different order. Deleting a group keeps its projects.
 - When you add a project, its original repository folder now appears in the list as the default workspace and opens right away, as in Orca. No new folder is made, and it uses the branch that is checked out. No agent starts by itself.
 - On a Mac, the refresh button and the panel button at the top right no longer overlap.
-
-## 0.14.1 (2026-12-31)
-
 - The agent starts right away in a new worktree, and the setup script runs in a setup tab next to it. To make it wait, turn on "Start the agent after the setup script finishes" in the project settings. Projects that already have a script keep waiting.
 - Removed the automatic install based on lock files. If you need a command such as `npm ci`, put it in the project's setup script. The `--install` option of `minnow project` is gone too.
 - You can ask an agent to set up the setup script for you. When an agent proposes settings with `minnow project`, compare them with the current ones in the window, then apply or decline. Nothing changes until you approve.
 - Items you've checked now disappear from the Activity list the bell opens. To keep them, turn this off in Settings under Notifications.
-- Fixed in-app updates failing on a Mac when minnow was installed from the `.pkg`. minnow now asks for your Mac password if it needs permission, and shows the reason if an update fails. This takes effect from the next update, so if updating fails on your Mac, install 0.14.1 from the `.pkg` once more.
+- Fixed in-app updates failing on a Mac when minnow was installed from the `.pkg`. minnow now asks for your Mac password if it needs permission, and shows the reason if an update fails. This takes effect from the next update, so if updating fails on your Mac, install 0.14.2 from the `.pkg` once more.
 
 ## 0.14.0 (2026-12-31)
 
