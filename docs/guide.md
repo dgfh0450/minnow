@@ -12,7 +12,7 @@
 
 새 버전이 나오면 창 아래쪽에 표시되고, 누르면 바뀐 내용을 본 뒤 업데이트할 수 있다. Windows에서 설치 파일로 깐 경우에는 바로 설치하고, 그 밖에는 내려받는 페이지를 연다. 확인은 설정의 "일반"에서 끈다.
 
-서명하지 않은 앱이라 처음 켤 때 경고가 나온다. Windows는 "추가 정보 → 실행", Mac은 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누른다. Git과 쓸 에이전트(Claude Code, Codex, Antigravity CLI 중 하나 이상)가 설치되고 로그인되어 있어야 하고, GitHub 기능에는 `gh`가 필요하다.
+서명하지 않은 앱이라 처음 켤 때 경고가 나온다. Windows는 "추가 정보 → 실행", Mac은 시스템 설정의 "개인정보 보호 및 보안"에서 "그래도 열기"를 누른다. 그래도 안 열리면 터미널에서 `xattr -dr com.apple.quarantine /Applications/minnow.app`을 실행한다. Git과 쓸 에이전트(Claude Code, Codex, Antigravity CLI 중 하나 이상)가 설치되고 로그인되어 있어야 하고, GitHub 기능에는 `gh`가 필요하다.
 
 ## 언어
 

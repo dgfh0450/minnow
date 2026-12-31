@@ -24,6 +24,12 @@ Pick which ones to use, and their models, the first time you open the app.
 
 **Mac**: no download yet. `scripts/bundle-mac.sh` builds the app, but it hasn't been tested on a Mac.
 
+The app isn't signed, so macOS may say it can't be opened. Go to System Settings → Privacy & Security and choose "Open Anyway". Or remove the quarantine flag in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/minnow.app
+```
+
 You need Git and at least one agent, installed and signed in. GitHub issues and PRs also need `gh`.
 
 ## Build and run

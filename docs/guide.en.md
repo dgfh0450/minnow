@@ -12,7 +12,7 @@ The details behind the [README](../README.md).
 
 When a new version is out, it's shown at the bottom of the window. Select it to see what changed and update. A copy installed with the Windows installer updates in place; otherwise the download page opens. You can turn the check off in Settings under General.
 
-The app isn't signed, so a warning appears the first time you open it. On Windows choose "More info → Run anyway". On a Mac choose "Open Anyway" under "Privacy & Security" in System Settings. Git and at least one agent (Claude Code, Codex, or the Antigravity CLI) must be installed and signed in, and the GitHub features need `gh`.
+The app isn't signed, so a warning appears the first time you open it. On Windows choose "More info → Run anyway". On a Mac choose "Open Anyway" under "Privacy & Security" in System Settings. If it still won't open, run `xattr -dr com.apple.quarantine /Applications/minnow.app` in Terminal. Git and at least one agent (Claude Code, Codex, or the Antigravity CLI) must be installed and signed in, and the GitHub features need `gh`.
 
 ## Language
 
