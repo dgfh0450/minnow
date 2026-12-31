@@ -289,7 +289,11 @@ kind: string, added: number, removed: number,
 /**
  * 커밋하지 않은 것이 있으면 마지막 커밋과 견준 상태. 이것만 버릴 수 있다.
  */
-loose: string | null, };
+loose: string | null, 
+/**
+ * 병합이나 rebase 중에 충돌해 아직 풀지 않은 파일. 버릴 수 없으므로 `loose`는 비운다.
+ */
+conflict: boolean, };
 
 type Changes = { root: string, branch: string | null, list: Array<Change>, };
 

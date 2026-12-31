@@ -354,6 +354,9 @@ dialog details summary { color: var(--muted); font-size: 12px; } dialog details 
 
 /* 파일 목록과 검색 */
 .fi { width: 16px; height: 16px; flex: none; display: block; }
+#panel-body .part { display: flex; align-items: center; gap: 6px; height: 28px; margin-top: 6px; padding-right: 6px; } #panel-body .part:first-child { margin-top: 0; }
+.part > .fill { display: flex; align-items: center; gap: 6px; flex: 1; height: 100%; padding-left: 6px; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 600; } .part > .fill:hover { color: var(--text); }
+.part svg { width: 14px; height: 14px; } .part .n { font-weight: 400; } .part .btn { flex: none; height: 22px; padding: 0 8px; font-size: 12px; }
 .f .act { display: none; flex: none; } .f:hover .act, .f:focus-visible .act, .f:focus-within .act { display: inline-flex; }
 .f .gap { width: 14px; flex: none; } .f.ignored .name, .f.ignored .fi { opacity: .5; }
 .f.naming input { flex: 1; min-width: 0; height: 21px; border: 1px solid var(--accent); border-radius: 4px; background: var(--input); color: var(--text); font: inherit; padding: 0 5px; outline: 0; user-select: text; }

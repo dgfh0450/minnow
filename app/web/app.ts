@@ -678,7 +678,7 @@ async function readPanel(force: boolean) {
   if (!x && st.panelSpace) { Object.assign(st, { panelSpace: null, rows: [], changes: null, changesError: null, picked: null }); return drawPanel(); }
   if (!st.panelOpen || !x?.path) return;
   const fresh = st.panelSpace !== x.id;
-  if (fresh) Object.assign(st, { panelSpace: x.id, rows: [], changes: null, changesError: null, picked: null });
+  if (fresh) Object.assign(st, { panelSpace: x.id, rows: [], changes: null, changesError: null, picked: null }), changeView.find = '';
   else if (!force && Date.now() - readAt < 5000) return;
   if (reading) { again = true; return; }
   reading = true;
@@ -703,12 +703,12 @@ function drawPanel(): void {
   if (find && F.text && x?.path && F.root !== x.path) return searchText(F.text, 0); // 다른 worktree로 옮겼다.
   // 치는 도중에 다시 그려도 검색 칸의 커서를 잃지 않게 한다.
   const held = document.activeElement, typing = held instanceof HTMLInputElement && held.closest<HTMLElement>('#panel-head .find-box') ? held : null;
-  part($('panel-head'), [v, old && [H.scope, H.sort, H.group, H.hideEmpty], find && [F.case, F.word, F.regex, F.folder], list.length, sum('added'), sum('removed'), c?.branch, x?.path, changeView.tree, list.some(f => f.loose)], () => [
+  part($('panel-head'), [v, old && [H.scope, H.sort, H.group, H.hideEmpty], find && [F.case, F.word, F.regex, F.folder], list.length, sum('added'), sum('removed'), c?.branch, x?.path, changeView.tree, list.some(f => f.loose), v === 'changes' && (list.length > 5 || !!changeView.find)], () => [
     h('div.bar', {}, ...([['files', 'files', tr('파일')], ['search', 'search', tr('검색')], ['changes', 'branch', tr('변경'), list.length], ['sessions', 'history', tr('기록')]] as [PanelView, IconName, string, number?][]).map(([k, i, t, n]) =>
       h(`button.seg${v === k ? '.on' : ''}`, { title: k === 'search' ? tr`파일 내용 검색 (${keyName('F')})` : k === 'sessions' ? tr('에이전트 세션 기록') : t, onclick: () => { pick(k)(); if (k === 'sessions') loadSessions(); if (k === 'search') $('panel-head').querySelector<HTMLInputElement>('.find')?.focus(); } }, icon(i), h('span.t', {}, t), !!n && h('span', {}, String(n)))),
     h('span.fill'), !old && iconButton('refresh', tr('새로 고침'), () => (find ? searchText(F.text, 0) : readPanel(true)))),
     ...(old ? historyHead() : find ? searchHead() : v === 'files' ? [treeHead(x)] : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, c?.branch || ''), c && h('button.seg', { title: tr`Git 그래프 (${keyName('Y')})`, onclick: () => openGraph() }, icon('graph'), tr('그래프')),
-      list.length > 0 && [iconButton(changeView.tree ? 'list' : 'tree', changeView.tree ? tr('목록으로 보기') : tr('폴더 계층으로 보기'), () => { changeView.tree = !changeView.tree; store('changesTree', changeView.tree); drawPanel(); }, '.small'), list.some(f => f.loose) && iconButton('undo', tr('커밋하지 않은 변경 모두 버리기'), () => discard(list), '.small'), h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`), h('button.seg', { onclick: () => openDiff() }, tr('모두 보기'))])]),
+      list.length > 0 && [iconButton(changeView.tree ? 'list' : 'tree', changeView.tree ? tr('목록으로 보기') : tr('폴더 계층으로 보기'), () => { changeView.tree = !changeView.tree; store('changesTree', changeView.tree); drawPanel(); }, '.small'), list.some(f => f.loose) && iconButton('undo', tr('커밋하지 않은 변경 모두 버리기'), () => discard(foundChanges(list)), '.small'), h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`), h('button.seg', { onclick: () => openDiff() }, tr('모두 보기'))]), v === 'changes' && (list.length > 5 || !!changeView.find) && changeFind()]),
   ]);
   if (typing && !typing.isConnected) { const f = $('panel-head').querySelector<HTMLInputElement>('.find'); f?.focus(); f?.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   if (old) {
@@ -718,7 +718,7 @@ function drawPanel(): void {
   }
   if (find) return part($('panel-body'), ['search', F.no, F.loading, F.error, F.hits?.length, [...F.folded]], () => (x?.path ? searchBody() : []));
   const root = (c?.root || '').replaceAll('\\', '/'), n = tree.naming;
-  part($('panel-body'), [v, changeView.tree, [...changeView.shut], v === 'files' ? [st.rows, tree.ignored, tree.dots, n?.id] : 0, list, st.picked, st.changesError, st.panelSpace], () => {
+  part($('panel-body'), [v, changeView.tree, changeView.find, !!claudeTab(), [...changeView.shut], v === 'files' ? [st.rows, tree.ignored, tree.dots, n?.id] : 0, list, st.picked, st.changesError, st.panelSpace], () => {
     if (!x) return [];
     if (v === 'files') {
       const rows = treeRows(root, list);
@@ -727,7 +727,7 @@ function drawPanel(): void {
     if (st.changesError) return [h('div.empty', {}, /not a git repository/.test(st.changesError) ? tr('Git 저장소가 아닙니다') : st.changesError)];
     if (!c) return [h('div.empty', {}, tr('읽는 중…'))];
     if (!list.length) return [h('div.empty', {}, tr('변경 없음'))];
-    return changeView.tree ? changeTree(list) : list.map(f => changeRow(f, null));
+    return changeSections(foundChanges(list));
   });
   if (v === 'files') keepNaming();
 }

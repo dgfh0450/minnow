@@ -77,6 +77,8 @@ pub struct Change {
     pub removed: usize,
     /// 커밋하지 않은 것이 있으면 마지막 커밋과 견준 상태. 이것만 버릴 수 있다.
     pub loose: Option<char>,
+    /// 병합이나 rebase 중에 충돌해 아직 풀지 않은 파일. 버릴 수 없으므로 `loose`는 비운다.
+    pub conflict: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -94,7 +96,7 @@ pub fn compared(cwd: &Path, revs: &[&str]) -> Result<Vec<Change>> {
     let kinds = diff("--name-status")?;
     let mut kinds = kinds.split('\0');
     while let (Some(k), Some(path)) = (kinds.next().filter(|k| !k.is_empty()), kinds.next()) {
-        list.push(Change { path: path.into(), kind: k.chars().next().unwrap_or('M'), added: 0, removed: 0, loose: None });
+        list.push(Change { path: path.into(), kind: k.chars().next().unwrap_or('M'), added: 0, removed: 0, loose: None, conflict: false });
     }
     let at: std::collections::HashMap<String, usize> = list.iter().enumerate().map(|(i, c)| (c.path.clone(), i)).collect();
     for line in diff("--numstat")?.split('\0') {
@@ -123,12 +125,16 @@ pub fn changes(cwd: &Path, base: Option<&str>) -> Result<Changes> {
         let file = root.join(path);
         let small = file.metadata().is_ok_and(|m| m.is_file() && m.len() < MAX_COUNT);
         let added = if small { open(&file).map_or(0, |f| f.text.lines().count()) } else { 0 };
-        list.push(Change { path: path.into(), kind: 'U', added, removed: 0, loose: None });
+        list.push(Change { path: path.into(), kind: 'U', added, removed: 0, loose: None, conflict: false });
     }
     let loose = crate::discard::loose(&root)?;
+    let mut conflicts = crate::discard::conflicts(&root)?;
     for c in &mut list {
-        c.loose = loose.get(&c.path).copied();
+        c.conflict = conflicts.remove(&c.path);
+        c.loose = loose.get(&c.path).copied().filter(|_| !c.conflict);
     }
+    // 기준 커밋과 내용이 같아도 충돌은 풀어야 한다.
+    list.extend(conflicts.into_iter().map(|path| Change { path, kind: 'M', added: 0, removed: 0, loose: None, conflict: true }));
     list.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(Changes { root, branch, list })
 }

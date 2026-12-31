@@ -75,7 +75,7 @@ The options button above the left list controls grouping, sorting, card layout, 
 
 The Git graph (`Y`, the graph button on a worktree card, or "Graph" in the "Changes" panel) shows how branches split and merge. Use the filter to show the current branch, all branches, or selected branches. Click a commit to see its files, and a file to see its diff. Branches open in a worktree show the agent's status, and clicking one takes you there. The graph is view-only and never changes the repository.
 
-The "Changes" panel shows a flat list or a folder tree. Point at a file or folder and use its button to discard uncommitted changes. Edited files go back to the last commit and new files are removed, and what you discard stays in the trash. Commits, files with conflicts, and folders that hold another Git repository are left alone.
+The "Changes" panel shows a flat list or a folder tree, split into Conflicts, Uncommitted, and Committed. "Ask agent to resolve" sends the conflicts to an agent in that worktree. With six or more files, you can filter by name. Point at a file or folder and use its button to discard uncommitted changes. Edited files go back to the last commit and new files are removed, and what you discard stays in the trash. Commits, files with conflicts, and folders that hold another Git repository are left alone.
 
 To open a file outside your projects, choose "Open file…" from the `+` at the top. You can also enter a full path in quick open or drop the file on the tab bar.
 

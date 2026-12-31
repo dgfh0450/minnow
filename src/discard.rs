@@ -38,11 +38,16 @@ pub fn loose(root: &Path) -> Result<HashMap<String, char>> {
     Ok(out)
 }
 
+/// 충돌해서 아직 풀지 않은 파일.
+pub fn conflicts(root: &Path) -> Result<HashSet<String>> {
+    Ok(git(root, &["ls-files", "-u", "-z"])?.split('\0').filter_map(|l| Some(l.split_once('\t')?.1.to_string())).collect())
+}
+
 /// `paths`는 저장소 루트에서의 경로. Git이 바뀌었다고 답한 것만 다룬다. `forever`면 휴지통을 거치지 않으며, 부르기 전에 확인받는다.
 pub fn discard(cwd: &Path, paths: &[String], forever: bool) -> Result<Vec<Kept>> {
     let root = native(git(cwd, &["rev-parse", "--show-toplevel"])?.trim());
     let (now, mut kept) = (loose(&root)?, Vec::new());
-    let unmerged: HashSet<String> = git(&root, &["ls-files", "-u", "-z"])?.split('\0').filter_map(|l| Some(l.split_once('\t')?.1.to_string())).collect();
+    let unmerged = conflicts(&root)?;
     let mut todo = Vec::new();
     for path in paths {
         let Some(kind) = now.get(path) else { continue };
@@ -135,6 +140,12 @@ mod tests {
         assert!(run(&["merge", "main"]).is_err());
         assert_eq!(discard(&dir, &["b.txt".into()], true).unwrap().len(), 1);
         assert!(read("b.txt").unwrap().contains("<<<<"));
+        let list = crate::panel::changes(&dir, None).unwrap().list;
+        assert_eq!(list.iter().filter(|c| c.path == "b.txt").map(|c| (c.conflict, c.loose)).collect::<Vec<_>>(), [(true, None)]);
+        assert!(list.iter().any(|c| c.path == "c.txt" && !c.conflict && c.loose == Some('M')));
+        // 이쪽 내용으로 고쳐 두기만 하고 풀었다고 표시하지 않으면 여전히 충돌이다.
+        put("b.txt", "다름\n");
+        assert!(crate::panel::changes(&dir, None).unwrap().list.iter().any(|c| c.path == "b.txt" && c.conflict));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

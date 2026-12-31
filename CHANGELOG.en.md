@@ -8,6 +8,8 @@
 - Drop a file on the tab bar or an open document to open it. Dropping it on a terminal still inserts its path.
 - The "Changes" panel can show a flat list or a folder tree.
 - You can discard uncommitted changes in the "Changes" panel. Use the button that appears when you point at a file or folder, the right-click menu, or the discard all button at the top. minnow asks first, and discarded content stays in the trash. Commits are never touched.
+- The "Changes" panel is split into Conflicts, Uncommitted, and Committed. With six or more files, you can filter by name.
+- Files in conflict during a merge or rebase appear at the top, and "Ask agent to resolve" hands them to the agent.
 
 ## 0.14.2 (2026-12-31)
 
