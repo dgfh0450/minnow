@@ -9,7 +9,7 @@ const lastParent = () => load('projectParent', '') || (st.projects[0] ? upper(st
 
 /** 왼쪽 목록에서: 메뉴로 고른다. */
 function addProjectMenu(e: MouseEvent) {
-  menu(e, [[tr('폴더 찾아보기…'), () => browseProject().then(revealProject)], [tr('URL에서 복제…'), () => cloneProject().then(revealProject)], '-', [tr('새 그룹…'), () => editCluster()]]);
+  menu(e, [[tr('폴더 찾아보기…'), () => browseProject().then(revealProject)], [tr('URL에서 복제…'), () => cloneProject().then(revealProject)], '-', [tr('새 그룹…'), () => editCluster()], '-', [tr('파일 열기…'), browseFile]]);
 }
 /** 다른 창에서: 고르는 창을 띄우고 추가한 프로젝트의 경로를 돌려준다. */
 async function addProject() {
@@ -42,13 +42,16 @@ function revealProject(root: string | null) {
 
 /**
  * 폴더 고르기. OS 창 대신 앱 안에서 고른다. many이면 여러 개를 체크해 고르고, 체크한 것이 없으면 지금 보는 폴더를 고른다.
- * 고르지 않고 닫으면 빈 목록을 돌려준다.
+ * 고르지 않고 닫으면 빈 목록을 돌려준다. files이면 폴더 대신 파일 하나를 고른다.
  */
-async function pickFolders(from: string | null, many: boolean): Promise<string[]> {
+async function pickFolders(from: string | null, many: boolean, files = false): Promise<string[]> {
   const checked = new Set<string>();
   let here: string | null = null, result: string[] = [];
   // Enter는 창을 닫지 않고 적은 폴더로 간다.
-  const path = h('input', { spellcheck: false, 'aria-label': tr('폴더 경로'), onkeydown: e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); e.stopPropagation(); show(path.value.trim()); } });
+  const path = h('input', { spellcheck: false, 'aria-label': files ? tr('파일 경로') : tr('폴더 경로'), onkeydown: e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); e.stopPropagation(); show(typed()); } });
+  // 탐색기에서 복사한 경로에는 따옴표가 붙는다.
+  const typed = () => path.value.trim().replace(/^"(.*)"$/, '$1');
+  const take = (p: string) => { result = [p]; d.close('ok'); };
   const up = h('button.btn', { type: 'button', onclick: () => parent && show(parent) }, tr('상위 폴더'));
   const list = h('div.dir-list');
   let parent: string | null = null;
@@ -58,19 +61,31 @@ async function pickFolders(from: string | null, many: boolean): Promise<string[]
   };
   const show = async (to: string | null) => {
     let l: FolderList;
-    try { l = await invoke('list_dirs', { path: to }); } catch (e) { fail(e); return false; }
+    try { l = await invoke('list_dirs', { path: to, files }); } catch (e) { fail(e); return false; }
+    if (l.file) { take(l.file); return true; }
     here = l.path;
     parent = l.parent;
     up.disabled = !parent;
     path.value = l.path;
-    list.replaceChildren(...(l.dirs.length ? l.dirs.map(row) : [h('p.dim', {}, tr('하위 폴더가 없습니다.'))]));
+    const some = l.files.slice(0, 1000), rows = [...l.dirs.map(row), ...some.map(n => h('div.dir-row', {}, h('button.dir-name', { type: 'button', title: joinPath(l.path, n), onclick: () => take(joinPath(l.path, n)) }, fileIcon(n), h('span', {}, n)))),
+      ...(l.files.length > some.length ? [h('p.dim', {}, tr`파일이 ${l.files.length}개라 ${some.length}개만 보입니다. 나머지는 위에 경로를 적어 여세요.`)] : [])];
+    list.replaceChildren(...(rows.length ? rows : [h('p.dim', {}, files ? tr('빈 폴더입니다.') : tr('하위 폴더가 없습니다.'))]));
+    list.scrollTop = 0;
     return true;
   };
   if (!from || !await show(from)) await show(null);
-  const d = dialog(tr('폴더 고르기'), [h('div.dir-where', {}, up, path), list, h('small.dim', {}, many ? tr('체크한 폴더를 추가합니다. 체크한 것이 없으면 지금 보는 폴더를 씁니다.') : tr('지금 보는 폴더를 고릅니다. 폴더 이름을 누르면 들어갑니다.'))], {
-    ok: tr('선택'), wide: true, submit: async () => { if (path.value.trim() !== here && !await show(path.value.trim())) return false; if (!here) return false; result = many && checked.size ? [...checked] : [here]; return true; } });
+  const d = dialog(files ? tr('파일 열기') : tr('폴더 고르기'), [h('div.dir-where', {}, up, path), list, h('small.dim', {}, files ? tr('파일을 누르면 열립니다. 위에 경로를 적거나 붙여 넣어도 됩니다.') : many ? tr('체크한 폴더를 추가합니다. 체크한 것이 없으면 지금 보는 폴더를 씁니다.') : tr('지금 보는 폴더를 고릅니다. 폴더 이름을 누르면 들어갑니다.'))], {
+    ok: files ? tr('열기') : tr('선택'), wide: true, submit: async () => { if (typed() !== here && !await show(typed())) return false; if (files) return result.length > 0; if (!here) return false; result = many && checked.size ? [...checked] : [here]; return true; } });
   await whenClosed(d);
   return result;
+}
+
+/** 프로젝트와 상관없이 파일 하나를 골라 지금 보는 곳의 탭으로 연다. */
+async function browseFile() {
+  const [p] = await pickFolders(load('fileDir', '') || lastParent() || null, false, true);
+  if (!p) return;
+  store('fileDir', upper(p));
+  await openFile(p, { pinned: true });
 }
 
 async function browseProject() {

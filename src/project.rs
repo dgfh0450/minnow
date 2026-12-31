@@ -41,6 +41,10 @@ pub struct Listing {
     pub path: PathBuf,
     pub parent: Option<PathBuf>,
     pub dirs: Vec<Dir>,
+    /// 파일을 고를 때만 채운다. 이름만 담는다.
+    pub files: Vec<String>,
+    /// 폴더가 아니라 파일의 경로를 적었으면 그 파일. `path`는 그 파일이 든 폴더다.
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,20 +57,24 @@ pub struct Dir {
     pub repo: bool,
 }
 
-/// 창 안에서 폴더를 고를 때 쓴다. 비우면 홈 폴더. 숨김 폴더는 뺀다.
-pub fn list(path: Option<&Path>) -> Result<Listing> {
-    let path = match path.filter(|p| !p.as_os_str().is_empty()) {
+/// 창 안에서 폴더나 파일을 고를 때 쓴다. 비우면 홈 폴더. 숨김 폴더는 뺀다.
+pub fn list(path: Option<&Path>, files: bool) -> Result<Listing> {
+    let mut path = match path.filter(|p| !p.as_os_str().is_empty()) {
         Some(p) => std::path::absolute(p)?,
         None => env::home_dir().context(t!("홈 폴더를 찾지 못함"))?,
     };
+    let mut file = None;
+    if files && path.is_file() {
+        let dir = path.parent().context(t!("잘못된 경로"))?.to_path_buf();
+        file = Some(std::mem::replace(&mut path, dir));
+    }
     if !path.is_dir() {
-        bail!("{}", tr!("폴더를 찾을 수 없음: {0}", path.display()));
+        bail!("{}", if files { tr!("파일이나 폴더를 찾을 수 없음: {0}", path.display()) } else { tr!("폴더를 찾을 수 없음: {0}", path.display()) });
     }
     let home = env::home_dir();
-    let mut dirs: Vec<Dir> = fs::read_dir(&path)?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
+    let (dirs, others): (Vec<PathBuf>, Vec<PathBuf>) = fs::read_dir(&path)?.filter_map(Result::ok).map(|e| e.path()).partition(|p| p.is_dir());
+    let mut dirs: Vec<Dir> = dirs
+        .into_iter()
         .filter_map(|p| {
             let name = p.file_name()?.to_string_lossy().into_owned();
             // 홈 폴더를 보여 주는 것만으로 허락을 묻는 창이 뜨지 않게, 그 안은 들여다보지 않는다.
@@ -75,7 +83,9 @@ pub fn list(path: Option<&Path>) -> Result<Listing> {
         .collect();
     dirs.sort_by_key(|d| d.name.to_lowercase());
     let parent = path.parent().map(Path::to_path_buf);
-    Ok(Listing { path, parent, dirs })
+    let mut names: Vec<String> = if files { others.iter().filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect() } else { Vec::new() };
+    names.sort_by_key(|n| n.to_lowercase());
+    Ok(Listing { path, parent, dirs, files: names, file })
 }
 
 pub fn scan(path: &Path) -> Result<Scan> {
@@ -237,13 +247,16 @@ mod tests {
         fs::create_dir_all(base.join("Alpha/inner")).unwrap();
         fs::create_dir_all(base.join(".hidden")).unwrap();
         fs::write(base.join("file.txt"), "x").unwrap();
-        let l = list(Some(&base)).unwrap();
+        let l = list(Some(&base), false).unwrap();
         assert_eq!(l.path, std::path::absolute(&base).unwrap());
         assert_eq!(l.parent, base.parent().map(Path::to_path_buf));
         // 파일과 숨김 폴더는 빼고, 이름 순서는 대소문자를 가리지 않는다.
         assert_eq!(l.dirs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Alpha", "zeta"]);
         assert!(!l.dirs[0].repo && l.dirs[1].repo);
-        assert!(list(Some(&base.join("file.txt"))).is_err());
+        assert!(l.files.is_empty() && list(Some(&base.join("file.txt")), false).is_err());
+        // 파일을 고를 때는 파일도 나오고, 파일 경로를 주면 그 폴더와 함께 알려 준다.
+        let l = list(Some(&base.join("file.txt")), true).unwrap();
+        assert_eq!((l.path, l.files, l.file), (std::path::absolute(&base).unwrap(), vec!["file.txt".to_string()], Some(std::path::absolute(base.join("file.txt")).unwrap())));
         fs::remove_dir_all(base).unwrap();
     }
 

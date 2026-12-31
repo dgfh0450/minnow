@@ -42,7 +42,7 @@ interface AppWindow {
   isMinimized(): Promise<boolean>;
   onCloseRequested(run: (e: { preventDefault(): void }) => unknown): Promise<Unlisten>;
 }
-interface AppEvents { notice: string; 'tauri://drag-drop': { paths?: string[] } }
+interface AppEvents { notice: string; 'tauri://drag-drop': { paths?: string[]; position: { x: number; y: number } } }
 interface Window {
   __TAURI__: {
     core: { invoke<K extends keyof Commands>(cmd: K, ...args: Args<K>): Promise<Commands[K][1]>; Channel: new <T>() => Channel<T> };

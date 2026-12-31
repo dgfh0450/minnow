@@ -24,6 +24,8 @@ function h<S extends string>(spec: S, attrs: NoInfer<Attrs<Made<S>>> = {}, ...ki
 }
 
 const ICONS = {
+  undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  tree: 'M4 5h9M10 12h10M10 19h10M6 5v14h1M6 12h1',
   list: 'M4 6h16M4 12h16M4 18h16', bell: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0',
   board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M10.200 3h3.600l.5 2.700 1.900 1.100 2.600-.9 1.800 3.100-2.100 1.800v2.200l2.100 1.800-1.800 3.100-2.600-.9-1.900 1.100-.5 2.700h-3.600l-.5-2.700-1.900-1.100-2.600.9-1.800-3.100 2.100-1.800v-2.200L3.400 9l1.800-3.100 2.600.9 1.900-1.100z',
   help: 'M9 9a3 3 0 1 1 4 2.8c-.7.3-1 .8-1 1.7M12 17h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', plus: 'M12 5v14M5 12h14',
@@ -271,6 +273,7 @@ function snapshot(s: Snapshot) {
   const home = st.wantRoot && homeSpace(st.wantRoot);
   if (home) { st.wantRoot = null; st.space = home.id; st.board = false; act('visit', { space: home.id }); }
   if (!space()) st.space = (st.spaces.find(x => !hiddenBy(x)) || st.spaces[0])?.id ?? null;
+  adoptLoose();
   const [m, x] = focused || [];
   if (s.screen?.agent === m || !m) main.show(s.screen?.frame ?? null, m);
   if (s.aux?.agent === x || !x) aux.show(s.aux?.frame ?? null, x);
@@ -349,10 +352,19 @@ function layout() {
 }
 new ResizeObserver(() => layout()).observe($('work'));
 
+/** worktree가 하나도 없을 때 연 파일을 처음 여는 worktree로 옮긴다. */
+function adoptLoose() {
+  const loose = st.docs['null'];
+  if (!st.space || !loose) return;
+  delete st.docs['null'];
+  delete st.tabs['null'];
+  (st.docs[st.space] ||= []).push(...loose);
+}
 function selectSpace(id: string, tab?: string) {
   // 읽지 않음으로 남겨 둔 것도 열면 읽은 것이다.
   for (const a of tabsOf(id)) if (marks[a.id]?.at === a.since && marks[a.id]?.read === false) mark(a.id, { read: true });
   st.space = id;
+  adoptLoose();
   st.board = false;
   if (tab) st.tabs[id] = tab;
   act('visit', { space: id });
@@ -363,7 +375,7 @@ function selectSpace(id: string, tab?: string) {
 function selectTab(id: string) {
   if (agent(id)) (st.lastTab ||= {})[st.space!] = id;
   st.tabs[st.space!] = id;
-  selectSpace(st.space!);
+  if (st.space) selectSpace(st.space); else { st.board = false; refresh(); }
   checkDoc();
 }
 function step<T>(list: T[], now: T, by: number, go: (x: T) => unknown) {
@@ -516,11 +528,11 @@ function drawTabs() {
   const list = barOf(st.space).map(a => ({ all: everywhere(a), from: from(st.spaces.find(x => x.id === a.space)), id: a.id, name: nameOf(a), title: a.title, named: a.named, tab: a.tab, cli: a.cli, status: a.status, queued: a.queued, color: tabMarks[a.id]?.color, fixed: pinned(a) }));
   part($('tabs'), [list, docs, chosen, st.board, !!st.space], () => {
     if (st.board) return [h('div.tab.on', {}, h('span.title', {}, st.board === 'tasks' ? tr('작업') : st.board === 'cleanup' ? tr('worktree 정리') : tr('대시보드')), iconButton('x', tr('닫기'), () => { if (st.board) showPage(st.board); }, '.small'))];
-    if (!st.space) return [];
+    if (!st.space && !docs.length) return [];
     const unpin = (go: () => unknown, all?: boolean) => (all ? iconButton('globe', tr('모든 곳에 고정됨 (누르면 해제)'), go, '.small.pin') : iconButton('pin', tr('이 worktree에 고정됨 (누르면 해제)'), go, '.small.pin')), order = stripOf(st.space).map(t => t.id);
     const middle = (go: () => unknown) => ({ onauxclick: (e: { button: number }) => { if (e.button === 1) go(); } });
     // 제목은 다 못 보일 수 있어 이름 전체를 도움말로 보여 준다.
-    const old = $('tabs').querySelector<HTMLElement>('.strip:not(.all)'), left = old?.dataset.of === st.space ? old.scrollLeft : 0;
+    const old = $('tabs').querySelector<HTMLElement>('.strip:not(.all)'), left = old?.dataset.of === (st.space ?? '') ? old.scrollLeft : 0;
     const all = new Set([...list, ...docs].filter(t => t.all).map(t => t.id)), slots = [
       ...list.map(a => h(`button.tab${a.id === chosen ? '.on' : ''}`,
         { onclick: () => selectTab(a.id), oncontextmenu: e => tabMenu(e, a.id), title: `${a.name} (${a.id})`, 'data-id': a.id, ...middle(() => a.fixed || closeTab(agent(a.id))) },
@@ -534,14 +546,14 @@ function drawTabs() {
           d.kind === 'graph' ? icon('graph') : d.kind === 'diff' ? icon('branch') : fileIcon(d.title), h('span.title', {}, d.title), d.from && h('small.from', { title: tr`${d.from}의 파일` }, d.from), d.all ? unpin(() => { const r = real(); if (r?.kind === 'file') shareDoc(r, false); }, true) : d.fixed ? unpin(() => { const r = real(); if (r) r.fixed = false; refresh(); }) : iconButton('x', d.dirty ? tr('닫기 (저장 안 됨)') : tr('닫기'), shut, '.small'));
       }),
     ].sort((a, b) => order.indexOf(a.dataset.id!) - order.indexOf(b.dataset.id!)).map(t => h('div.slot', {}, t));
-    const has = (s: HTMLElement) => all.has((s.firstElementChild as HTMLElement).dataset.id!), front = slots.filter(has), strip = h('div.strip', { 'data-of': st.space }, slots.filter(s => !has(s)));
+    const has = (s: HTMLElement) => all.has((s.firstElementChild as HTMLElement).dataset.id!), front = slots.filter(has), strip = h('div.strip', { 'data-of': st.space ?? '' }, slots.filter(s => !has(s)));
     const shared = front.length > 0 && h('div.strip.all', { role: 'group', 'aria-label': tr('모든 곳에 고정한 탭') }, front);
     // 넘치면 휠로 옆으로 넘긴다.
     for (const s of [strip, shared]) if (s) s.addEventListener('wheel', e => { if (s.scrollWidth > s.clientWidth && !e.shiftKey) { e.preventDefault(); s.scrollLeft += e.deltaY || e.deltaX; } }, { passive: false });
     queueMicrotask(() => { strip.scrollLeft = left; if (tabSeen !== chosen) $('tabs').querySelector<HTMLElement>('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); tabSeen = chosen; });
     return [shared, shared && h('i.tab-line'), strip,
       iconButton('plus', tr('새 탭'), e => menu(e, [
-        ...agentItems(e, (k, m) => openTab('claude', '', k, m)), '-', [tr('터미널'), () => openTab('shell'), keyName('E')],
+        ...agentItems(e, (k, m) => openTab('claude', '', k, m)), '-', [tr('터미널'), () => openTab('shell'), keyName('E')], [tr('파일 열기…'), browseFile],
         !auxOf(st.space) && [tr('보조 터미널'), () => openTab('aux'), keyName('J')], '-', [tr('에이전트 설정...'), agentSettings],
       ])),
     ];
@@ -557,7 +569,7 @@ function drawCenter() {
   $('blank').hidden = !blank;
   if (blank) part($('blank'), [a && nameOf(a), a?.id, a?.status, a?.note, setupTab(a)?.id, a?.last_message, a?.resumable, x?.id, x?.title, st.projects.length, mainCli(), usable()], () => {
     if (!x && !st.projects.length) return [h('h2', {}, tr('아직 프로젝트가 없습니다')), h('p', {}, tr('내 PC의 폴더를 고르거나 외부 저장소를 복제해 시작하세요.')),
-      h('button.btn.go', { onclick: () => addProject().then(revealProject) }, tr('프로젝트 추가'))];
+      h('div.row', {}, h('button.btn.go', { onclick: () => addProject().then(revealProject) }, tr('프로젝트 추가')), h('button.btn', { onclick: browseFile }, tr('파일 열기…')))];
     if (!x) return [h('h2', {}, tr('아직 작업이 없습니다')), h('p', {}, tr('프로젝트를 골라 지시를 적으면 worktree와 에이전트가 준비됩니다.')),
       h('button.btn.go', { onclick: () => newWork() }, tr('새 작업'))];
     if (!a) return [h('h2', {}, x.title), h('p', {}, x.path), h('div.row', {},
@@ -662,6 +674,8 @@ let readAt = 0, reading = false, again = false;
 /** 열려 있을 때만, 화면이 바뀔 때 5초에 한 번까지만 읽는다. */
 async function readPanel(force: boolean) {
   const x = space();
+  // 마지막 작업 공간이 빠졌으면 그 파일 목록도 비운다.
+  if (!x && st.panelSpace) { Object.assign(st, { panelSpace: null, rows: [], changes: null, changesError: null, picked: null }); return drawPanel(); }
   if (!st.panelOpen || !x?.path) return;
   const fresh = st.panelSpace !== x.id;
   if (fresh) Object.assign(st, { panelSpace: x.id, rows: [], changes: null, changesError: null, picked: null });
@@ -689,12 +703,12 @@ function drawPanel(): void {
   if (find && F.text && x?.path && F.root !== x.path) return searchText(F.text, 0); // 다른 worktree로 옮겼다.
   // 치는 도중에 다시 그려도 검색 칸의 커서를 잃지 않게 한다.
   const held = document.activeElement, typing = held instanceof HTMLInputElement && held.closest<HTMLElement>('#panel-head .find-box') ? held : null;
-  part($('panel-head'), [v, old && [H.scope, H.sort, H.group, H.hideEmpty], find && [F.case, F.word, F.regex, F.folder], list.length, sum('added'), sum('removed'), c?.branch, x?.path], () => [
+  part($('panel-head'), [v, old && [H.scope, H.sort, H.group, H.hideEmpty], find && [F.case, F.word, F.regex, F.folder], list.length, sum('added'), sum('removed'), c?.branch, x?.path, changeView.tree, list.some(f => f.loose)], () => [
     h('div.bar', {}, ...([['files', 'files', tr('파일')], ['search', 'search', tr('검색')], ['changes', 'branch', tr('변경'), list.length], ['sessions', 'history', tr('기록')]] as [PanelView, IconName, string, number?][]).map(([k, i, t, n]) =>
       h(`button.seg${v === k ? '.on' : ''}`, { title: k === 'search' ? tr`파일 내용 검색 (${keyName('F')})` : k === 'sessions' ? tr('에이전트 세션 기록') : t, onclick: () => { pick(k)(); if (k === 'sessions') loadSessions(); if (k === 'search') $('panel-head').querySelector<HTMLInputElement>('.find')?.focus(); } }, icon(i), h('span.t', {}, t), !!n && h('span', {}, String(n)))),
     h('span.fill'), !old && iconButton('refresh', tr('새로 고침'), () => (find ? searchText(F.text, 0) : readPanel(true)))),
     ...(old ? historyHead() : find ? searchHead() : v === 'files' ? [treeHead(x)] : [h('div.bar.line', {}, h('span.fill', { title: x?.path || '' }, c?.branch || ''), c && h('button.seg', { title: tr`Git 그래프 (${keyName('Y')})`, onclick: () => openGraph() }, icon('graph'), tr('그래프')),
-      list.length > 0 && [h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`), h('button.seg', { onclick: () => openDiff() }, tr('모두 보기'))])]),
+      list.length > 0 && [iconButton(changeView.tree ? 'list' : 'tree', changeView.tree ? tr('목록으로 보기') : tr('폴더 계층으로 보기'), () => { changeView.tree = !changeView.tree; store('changesTree', changeView.tree); drawPanel(); }, '.small'), list.some(f => f.loose) && iconButton('undo', tr('커밋하지 않은 변경 모두 버리기'), () => discard(list), '.small'), h('span.plus', {}, `+${sum('added')}`), h('span.minus', {}, `-${sum('removed')}`), h('button.seg', { onclick: () => openDiff() }, tr('모두 보기'))])]),
   ]);
   if (typing && !typing.isConnected) { const f = $('panel-head').querySelector<HTMLInputElement>('.find'); f?.focus(); f?.setSelectionRange(typing.selectionStart, typing.selectionEnd); }
   if (old) {
@@ -704,7 +718,7 @@ function drawPanel(): void {
   }
   if (find) return part($('panel-body'), ['search', F.no, F.loading, F.error, F.hits?.length, [...F.folded]], () => (x?.path ? searchBody() : []));
   const root = (c?.root || '').replaceAll('\\', '/'), n = tree.naming;
-  part($('panel-body'), [v, v === 'files' ? [st.rows, tree.ignored, tree.dots, n?.id] : 0, list, st.picked, st.changesError, st.panelSpace], () => {
+  part($('panel-body'), [v, changeView.tree, [...changeView.shut], v === 'files' ? [st.rows, tree.ignored, tree.dots, n?.id] : 0, list, st.picked, st.changesError, st.panelSpace], () => {
     if (!x) return [];
     if (v === 'files') {
       const rows = treeRows(root, list);
@@ -713,12 +727,7 @@ function drawPanel(): void {
     if (st.changesError) return [h('div.empty', {}, /not a git repository/.test(st.changesError) ? tr('Git 저장소가 아닙니다') : st.changesError)];
     if (!c) return [h('div.empty', {}, tr('읽는 중…'))];
     if (!list.length) return [h('div.empty', {}, tr('변경 없음'))];
-    return list.map(f => {
-      const cut = f.path.lastIndexOf('/');
-      return h(`button.f${st.picked === f.path ? '.on' : ''}`, { style: 'padding-left:8px', title: f.path, onclick: () => { st.picked = f.path; openDiff(f.path); } }, fileIcon(f.path),
-        h(`span.name.${f.kind}`, {}, f.path.slice(cut + 1)), h('span.dir', {}, f.path.slice(0, Math.max(0, cut))),
-        f.added > 0 && h('span.num.plus', {}, `+${f.added}`), f.removed > 0 && h('span.num.minus', {}, `-${f.removed}`), h(`b.${f.kind}`, {}, f.kind));
-    });
+    return changeView.tree ? changeTree(list) : list.map(f => changeRow(f, null));
   });
   if (v === 'files') keepNaming();
 }
@@ -1259,8 +1268,12 @@ $('search').addEventListener('keydown', e => {
   if (e.key === 'Enter' && first) selectSpace(first.id); else main.focus();
 });
 
-// 파일을 끌어다 놓으면 경로를 넣는다.
-window.__TAURI__.event.listen('tauri://drag-drop', e => {
+// 파일을 탭 줄이나 열린 문서에 놓으면 열고, 터미널에 놓으면 경로를 넣는다.
+window.__TAURI__.event.listen('tauri://drag-drop', async e => {
+  // Mac은 배율을 곱하지 않은 좌표를 준다.
+  const { x, y } = e.payload.position, by = MAC ? 1.2 ** uiLevel() : devicePixelRatio, on = document.elementFromPoint(x / by, y / by);
+  if (document.querySelector('dialog')) return;
+  if (on?.closest('#tabs, #doc') || !currentTab()) { for (const p of e.payload.paths || []) await openFile(p, { pinned: true }); return; }
   const text = (e.payload.paths || []).map(p => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
   if (text) (document.activeElement === aux.area ? aux : main).on.paste(text + ' ');
 });

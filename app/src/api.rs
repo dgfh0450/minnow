@@ -102,7 +102,7 @@ fn all() -> String {
         proto::Delivery, proto::Message, proto::NewAgent, proto::HookEvent, proto::AgentConf, proto::Config, proto::Mark, proto::Op, proto::ScreenData,
         proto::Snapshot, panel::Entry, panel::Change, panel::Changes, panel::File, panel::View, files::Files, files::Find, files::Hit, files::Found,
         github::Pr, github::Item, github::Task, github::Detail, graph::Pick, graph::Ref, graph::Commit, graph::Graph, graph::Detail, sessions::Session,
-        sessions::Listing, sessions::Hit, usage::TabUse, usage::Usage, usage::Port, cleanup::Candidate, project::Scan, project::Listing, project::Dir, sheet::Sheet, sheet::Name,
+        sessions::Listing, sessions::Hit, usage::TabUse, usage::Usage, usage::Port, cleanup::Candidate, minnow::discard::Kept, project::Scan, project::Listing, project::Dir, sheet::Sheet, sheet::Name,
         agents::Cli, agents::Model, agents::Installed, term::Color, term::Run, term::Placed, term::Virtual, term::Frame, term::History, git::Branch, git::Worktree,
         git::DiffLine, tidy::Tidied, crate::notify::Settings, crate::update::Update,
     );

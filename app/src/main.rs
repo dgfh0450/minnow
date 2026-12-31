@@ -17,7 +17,7 @@ use std::{
 };
 
 use anyhow::Result;
-use minnow::{cleanup, connect, files, git, github, graph, lang, panel, platform, project, proto::*, sessions, sheet, t, tidy, usage};
+use minnow::{discard, cleanup, connect, files, git, github, graph, lang, panel, platform, project, proto::*, sessions, sheet, t, tidy, usage};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
@@ -250,6 +250,11 @@ async fn remove_path(root: PathBuf, path: PathBuf, forever: bool) -> Answer<()> 
 }
 
 #[tauri::command]
+async fn discard_changes(cwd: PathBuf, paths: Vec<String>, forever: bool) -> Answer<Vec<discard::Kept>> {
+    background(move || discard::discard(&cwd, &paths, forever)).await
+}
+
+#[tauri::command]
 async fn resolve_path(bases: Vec<PathBuf>, names: Vec<String>) -> Answer<Option<PathBuf>> {
     background(move || Ok(files::resolve(&bases, &names))).await
 }
@@ -318,8 +323,8 @@ async fn diff(cwd: PathBuf, base: Option<String>) -> Answer<Vec<git::DiffLine>> 
 }
 
 #[tauri::command]
-async fn list_dirs(path: Option<PathBuf>) -> Answer<project::Listing> {
-    background(move || project::list(path.as_deref())).await
+async fn list_dirs(path: Option<PathBuf>, files: Option<bool>) -> Answer<project::Listing> {
+    background(move || project::list(path.as_deref(), files.unwrap_or(false))).await
 }
 
 #[tauri::command]
@@ -408,7 +413,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, read_sheet, disk_version, save_file, original, diff,
             list_dirs, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
-            list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
+            list_files, grep, create_path, rename_path, duplicate_path, remove_path, discard_changes, resolve_path, tasks, task_detail,
             git_graph, git_commit, git_commit_diff, tidy_text, set_lang, notify_set, notify_test, memory, ports, stop_port, update_check, update_install, update_stop
         ])
         .setup(|app| {

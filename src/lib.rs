@@ -4,6 +4,7 @@ pub mod lang;
 pub mod agents;
 pub mod cleanup;
 pub mod daemon;
+pub mod discard;
 pub mod files;
 pub mod git;
 pub mod github;

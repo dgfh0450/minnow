@@ -2,6 +2,13 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.14.3 (2026-12-31)
+
+- You can open files without a project. Choose "Open file…" from the `+` at the top or the add project button, or enter a full path in quick open (`P`).
+- Drop a file on the tab bar or an open document to open it. Dropping it on a terminal still inserts its path.
+- The "Changes" panel can show a flat list or a folder tree.
+- You can discard uncommitted changes in the "Changes" panel. Use the button that appears when you point at a file or folder, the right-click menu, or the discard all button at the top. minnow asks first, and discarded content stays in the trash. Commits are never touched.
+
 ## 0.14.2 (2026-12-31)
 
 - You can collect projects into groups in the left list. Choose "New group" from the add project button, then pick a name and projects. You can also drag a project onto a group, or right-click it and choose "Move to group". Groups can be collapsed and dragged into a different order. Deleting a group keeps its projects.

@@ -75,6 +75,10 @@ The options button above the left list controls grouping, sorting, card layout, 
 
 The Git graph (`Y`, the graph button on a worktree card, or "Graph" in the "Changes" panel) shows how branches split and merge. Use the filter to show the current branch, all branches, or selected branches. Click a commit to see its files, and a file to see its diff. Branches open in a worktree show the agent's status, and clicking one takes you there. The graph is view-only and never changes the repository.
 
+The "Changes" panel shows a flat list or a folder tree. Point at a file or folder and use its button to discard uncommitted changes. Edited files go back to the last commit and new files are removed, and what you discard stays in the trash. Commits, files with conflicts, and folders that hold another Git repository are left alone.
+
+To open a file outside your projects, choose "Open file…" from the `+` at the top. You can also enter a full path in quick open or drop the file on the tab bar.
+
 Right-click the file list for new file, new folder, rename, duplicate, delete (to the trash), copy path, open in terminal, and find in folder.
 Click `src/a.ts:42` or a web address in the terminal to open it. Files open in a tab at the top. In programs that use the mouse themselves, such as Claude Code, use `Ctrl`+click (`⌘`+click on a Mac) for web addresses.
 

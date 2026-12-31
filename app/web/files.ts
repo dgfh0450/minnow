@@ -57,6 +57,84 @@ function treeRows(root: string, list: Change[]) {
   return out;
 }
 
+/** 변경 목록을 폴더 계층으로 볼지와 접은 폴더. */
+const changeView = { tree: load('changesTree', false), shut: new Set<string>() };
+const shutKey = (dir: string) => `${st.panelSpace}:${dir}`;
+interface ChangeDir { dirs: Map<string, ChangeDir>; files: Change[] }
+function changeRow(f: Change, depth: number | null) {
+  const cut = f.path.lastIndexOf('/');
+  return h(`button.f${st.picked === f.path ? '.on' : ''}`, { style: `padding-left:${depth === null ? 8 : 6 + depth * 14}px`, title: f.path, onclick: () => { st.picked = f.path; openDiff(f.path); }, oncontextmenu: e => changeMenu(e, f) }, depth !== null && h('span.gap'), fileIcon(f.path),
+    h(`span.name.${f.kind}`, {}, f.path.slice(cut + 1)), h('span.dir', {}, depth === null ? f.path.slice(0, Math.max(0, cut)) : ''),
+    f.loose && iconButton('undo', dropName(f), () => discard([f]), '.small.act'), f.added > 0 && h('span.num.plus', {}, `+${f.added}`), f.removed > 0 && h('span.num.minus', {}, `-${f.removed}`), h(`b.${f.kind}`, {}, f.kind));
+}
+const isNew = (f: Change) => f.loose === 'U' || f.loose === 'A';
+const dropName = (f: Change) => (isNew(f) ? tr('새 파일 버리기') : f.loose === 'D' ? tr('되살리기') : tr('변경 버리기'));
+function changeMenu(e: MouseEvent, f: Change) {
+  const root = st.changes?.root;
+  if (!root) return;
+  const path = fullPath(f.path, root), all = st.changes!.list, gone = f.kind === 'D';
+  menu(e, [
+    [tr('변경 내용 보기'), () => { st.picked = f.path; openDiff(f.path); }], !gone && [tr('파일 열기'), () => openFile(path)], !gone && [tr('나란히 보기'), () => openFile(path, { comparing: true })],
+    !gone && [MAC ? tr('Finder에서 보기') : tr('파일 탐색기에서 보기'), () => invoke('open_outside', { target: path, reveal: true }).catch(fail)], '-',
+    [tr('경로 복사'), () => copyText(path)], [tr('상대 경로 복사'), () => copyText(f.path)],
+    ...(all.some(x => x.loose) ? ['-', f.loose && [dropName(f), () => discard([f]), '', f.loose !== 'D'], [tr('커밋하지 않은 변경 모두 버리기'), () => discard(all), '', true]] as MenuItem[] : []),
+  ]);
+}
+/** 커밋하지 않은 변경을 버린다. 지금 내용은 휴지통에 남고, 이미 커밋한 것은 그대로다. */
+async function discard(files: Change[]) {
+  const x = space(), root = st.changes?.root, list = files.filter(f => f.loose), one = list.length === 1 ? list[0] : undefined;
+  if (!x || !root || !list.length) return;
+  const open = list.flatMap(f => docsUnder(fullPath(f.path, root)).map(o => ({ ...o, f }))), lost = open.filter(o => unsaved(o.d));
+  const fresh = list.filter(isNew).length, name = one?.path.split('/').pop(), busy = tabsOf(x.id).some(a => a.status === 'working');
+  const [title, text, ok] = !one ? [tr`파일 ${list.length}개의 변경을 버릴까요?`, tr`고치거나 지운 파일 ${list.length - fresh}개는 마지막 커밋의 내용으로 되돌리고, 새 파일 ${fresh}개는 휴지통으로 보냅니다. 고친 내용도 휴지통에 남습니다.`, tr('모두 버리기')]
+    : isNew(one) ? [tr`새 파일 "${name}"을(를) 버릴까요?`, tr('커밋한 적이 없는 파일이라 휴지통으로 보냅니다.'), tr('버리기')]
+    : one.loose === 'D' ? [tr`지운 파일 "${name}"을(를) 되살릴까요?`, tr('마지막 커밋의 내용으로 다시 만듭니다.'), tr('되살리기')]
+    : [tr`"${name}"의 변경을 버릴까요?`, tr('마지막 커밋의 내용으로 되돌립니다. 지금 내용은 휴지통에 남습니다.'), tr('버리기')];
+  const notes = [one ? one.path : list.slice(0, 8).map(f => f.path).join('\n') + (list.length > 8 ? tr`\n외 ${list.length - 8}개` : ''), busy && tr('에이전트가 이 폴더에서 일하고 있습니다. 하던 일과 어긋날 수 있습니다.'), lost.length > 0 && tr`저장하지 않은 내용은 사라집니다: ${lost.map(o => o.d.title).join(', ')}`].filter(Boolean);
+  if (!await ask(title, `${text}\n\n${notes.join('\n\n')}`, ok, one?.loose !== 'D')) return;
+  try {
+    let kept = await invoke('discard_changes', { cwd: x.path, paths: list.map(f => f.path), forever: false });
+    const stuck = kept.filter(k => k.trash);
+    if (stuck.length && await ask(tr('휴지통으로 보내지 못했습니다'), tr`${stuck.map(k => `${k.path}: ${k.why}`).join('\n')}\n\n휴지통에 남기지 않고 버릴까요? 되돌릴 수 없습니다.`, tr('영구 삭제'), true))
+      kept = [...kept.filter(k => !k.trash), ...await invoke('discard_changes', { cwd: x.path, paths: stuck.map(k => k.path), forever: true })];
+    if (kept.length) toast(tr`버리지 않은 파일이 있습니다\n${kept.map(k => `${k.path}: ${k.why}`).join('\n')}`, true);
+    const left = new Set(kept.map(k => k.path));
+    for (const { d, id, f } of open) if (!left.has(f.path) && (isNew(f) || unsaved(d))) dropDoc(d, id);
+  } catch (e) { fail(e); }
+  // 열어 둔 변경 내용도 맞춘다. 메모를 달았으면 그대로 둔다.
+  const shown = docsOf(x.id).find((d): d is DiffDoc => d.id === 'diff');
+  if (shown && !shown.notes.size) {
+    const lines = await invoke('diff', { cwd: x.path, base: x.base_commit }).catch(() => null);
+    if (lines?.length) Object.assign(shown, { lines, stamp: Date.now() }); else if (lines) dropDoc(shown, x.id);
+  }
+  refresh();
+  checkDoc();
+  readPanel(true);
+}
+/** 하위 폴더 하나뿐인 폴더는 VS Code처럼 한 줄로 합친다. */
+function changeTree(list: Change[]) {
+  const top: ChangeDir = { dirs: new Map(), files: [] }, out: HTMLElement[] = [], name = (f: Change) => f.path.slice(f.path.lastIndexOf('/') + 1);
+  for (const f of list) {
+    let at = top;
+    for (const part of f.path.split('/').slice(0, -1)) { let next = at.dirs.get(part); if (!next) at.dirs.set(part, next = { dirs: new Map(), files: [] }); at = next; }
+    at.files.push(f);
+  }
+  const inside = (dir: string) => list.filter(f => f.path.startsWith(dir + '/'));
+  const walk = (d: ChangeDir, path: string, depth: number) => {
+    for (const [first, dir] of [...d.dirs].sort(([a], [b]) => a.localeCompare(b))) {
+      let label = first, at = dir;
+      while (!at.files.length && at.dirs.size === 1) { const [[k, v]] = [...at.dirs] as [[string, ChangeDir]]; label += `/${k}`; at = v; }
+      const full = path + label, key = shutKey(full), open = !changeView.shut.has(key);
+      out.push(h('button.f', { style: `padding-left:${6 + depth * 14}px`, title: full, 'aria-expanded': String(open), onclick: () => { if (open) changeView.shut.add(key); else changeView.shut.delete(key); drawPanel(); } },
+        icon(open ? 'down' : 'right'), fileIcon(label.slice(label.lastIndexOf('/') + 1), true, open), h('span.name', {}, label), h('span.dir'), inside(full).some(f => f.loose) && iconButton('undo', tr('폴더의 변경 버리기'), () => discard(inside(full)), '.small.act')));
+      if (open) walk(at, `${full}/`, depth + 1);
+    }
+    for (const f of [...d.files].sort((a, b) => name(a).localeCompare(name(b)))) out.push(changeRow(f, depth));
+  };
+  walk(top, '', 0);
+  return out;
+}
+
 function namingRow(depth: number, e?: Entry) {
   const n = tree.naming;
   if (!n) return null;
@@ -188,33 +266,33 @@ function fuzzy(q: string, path: string) {
   return (inName >= 0 ? inName + 40 : whole) + (exact === base ? 60 : exact > 0 ? 30 : low.includes(q) ? 15 : 0) - path.length / 100;
 }
 
+const isFullPath = (p: string) => (MAC ? /^\/./ : /^([a-z]:[\\/]|\\\\)./i).test(p);
 function quickOpen() {
-  const x = space();
-  if (!x?.path) return;
-  const recent = [...new Set([...docsOf(x.id).filter((d): d is FileDoc => d.kind === 'file' && under(d.path, x.path)).map(d => d.path.slice(x.path.length + 1).replaceAll('\\', '/')).reverse(),
+  const x = space(), root = x?.path || '';
+  const recent = !x || !root ? [] : [...new Set([...docsOf(x.id).filter((d): d is FileDoc => d.kind === 'file' && under(d.path, x.path)).map(d => d.path.slice(x.path.length + 1).replaceAll('\\', '/')).reverse(),
     ...(st.changes && st.panelSpace === x.id ? st.changes.list.filter(f => f.kind !== 'D').map(f => `${st.changes?.root}/${f.path}`.replaceAll('\\', '/')).filter(p => p.startsWith(`${x.path.replaceAll('\\', '/')}/`)).map(p => p.slice(x.path.length + 1)) : [])])];
-  let at = 0, rows: string[] = [], more = false, loading = true;
-  if (known.root !== x.path) Object.assign(known, { root: x.path, list: [] });
-  const list = h('div.results'), input = h('input.find', { placeholder: tr('파일 이름으로 열기 (이름:42로 줄 이동)'), spellcheck: false, 'aria-label': tr('파일 이름'), oninput: () => { at = 0; draw(); }, onkeydown: e => {
+  let at = 0, rows: string[] = [], more = false, loading = !!root;
+  if (known.root !== root) Object.assign(known, { root, list: [] });
+  const list = h('div.results'), input = h('input.find', { placeholder: tr('파일 이름이나 전체 경로 (이름:42로 줄 이동)'), spellcheck: false, 'aria-label': tr('파일 이름'), oninput: () => { at = 0; draw(); }, onkeydown: e => {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { at = (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % (rows.length || 1); draw(); } else if (e.key === 'Enter') go(rows[at]); else return;
     e.preventDefault();
   } });
-  const parts = () => { const m = /^(.*?)(?::(\d+))?(?::(\d+))?:?$/.exec(input.value.trim())!; return { q: m[1]!.toLowerCase().replaceAll('\\', '/').replace(/\s+/g, ''), at: m[2] ? [+m[2], +(m[3] || 1), 0] as Spot : null }; };
-  const go = (p: string | undefined) => { if (!p) return; const to = parts().at; d.close(); openFile(fullPath(p, x.path), { at: to }); };
+  const parts = () => { const m = /^(.*?)(?::(\d+))?(?::(\d+))?:?$/.exec(input.value.trim())!; const raw = m[1]!.replace(/^"(.*)"$/, '$1'); return { raw: isFullPath(raw) ? raw : null, q: m[1]!.toLowerCase().replaceAll('\\', '/').replace(/\s+/g, ''), at: m[2] ? [+m[2], +(m[3] || 1), 0] as Spot : null }; };
+  const go = (p: string | undefined) => { if (!p) return; const { at: to, raw } = parts(); d.close(); openFile(raw ?? fullPath(p, root), { at: to, pinned: !!raw }); };
   const draw = () => {
-    const { q } = parts();
-    rows = q ? known.list.map((p): [number, string] => [fuzzy(q, p), p]).filter(r => r[0] >= 0).sort((a, b) => b[0] - a[0]).slice(0, 60).map(r => r[1]) : [...new Set([...recent, ...known.list.slice(0, 60)])].slice(0, 60);
+    const { q, raw } = parts();
+    rows = raw ? [raw] : q ? known.list.map((p): [number, string] => [fuzzy(q, p), p]).filter(r => r[0] >= 0).sort((a, b) => b[0] - a[0]).slice(0, 60).map(r => r[1]) : [...new Set([...recent, ...known.list.slice(0, 60)])].slice(0, 60);
     at = Math.min(at, Math.max(0, rows.length - 1));
-    list.replaceChildren(...rows.map((p, i) => { const cut = p.lastIndexOf('/'); return h(`button.result${i === at ? '.on' : ''}`, { title: p, onmousedown: e => e.preventDefault(), onclick: () => go(p) }, fileIcon(p), h('span', {}, p.slice(cut + 1)), h('small.fill', {}, p.slice(0, Math.max(0, cut)))); }),
-      ...(!rows.length ? [h('div.note-row', {}, loading ? tr('파일 목록을 읽는 중…') : tr('일치하는 파일이 없습니다'))] : more ? [h('div.note-row', {}, tr('파일이 많아 일부만 찾습니다'))] : []));
+    list.replaceChildren(...rows.map((p, i) => { const cut = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')); return h(`button.result${i === at ? '.on' : ''}`, { title: p, onmousedown: e => e.preventDefault(), onclick: () => go(p) }, fileIcon(p), h('span', {}, p.slice(cut + 1)), h('small.fill', {}, p.slice(0, Math.max(0, cut)))); }),
+      ...(raw ? [] : !rows.length ? [h('div.note-row', {}, loading ? tr('파일 목록을 읽는 중…') : !root ? tr('파일의 전체 경로를 적으세요') : tr('일치하는 파일이 없습니다'))] : more ? [h('div.note-row', {}, tr('파일이 많아 일부만 찾습니다'))] : []));
     list.querySelector<HTMLElement>('.on')?.scrollIntoView({ block: 'nearest' });
   };
   const d = h('dialog.quick', { onclose: () => { d.remove(); if (!showsDoc()) main.focus(); }, onclick: e => { if (e.target === d) d.close(); } }, input, list);
   document.body.append(d);
   d.showModal();
   draw();
-  invoke('list_files', { root: x.path }).then(v => { Object.assign(known, { root: x.path, list: v.list }); more = v.more; }, fail).finally(() => { loading = false; if (d.isConnected) draw(); });
+  if (root) invoke('list_files', { root }).then(v => { Object.assign(known, { root, list: v.list }); more = v.more; }, fail).finally(() => { loading = false; if (d.isConnected) draw(); });
 }
 
 // ── 내용 검색 ──────────────────────────────────────────

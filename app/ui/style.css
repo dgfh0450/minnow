@@ -354,6 +354,7 @@ dialog details summary { color: var(--muted); font-size: 12px; } dialog details 
 
 /* 파일 목록과 검색 */
 .fi { width: 16px; height: 16px; flex: none; display: block; }
+.f .act { display: none; flex: none; } .f:hover .act, .f:focus-visible .act, .f:focus-within .act { display: inline-flex; }
 .f .gap { width: 14px; flex: none; } .f.ignored .name, .f.ignored .fi { opacity: .5; }
 .f.naming input { flex: 1; min-width: 0; height: 21px; border: 1px solid var(--accent); border-radius: 4px; background: var(--input); color: var(--text); font: inherit; padding: 0 5px; outline: 0; user-select: text; }
 #panel { container-type: inline-size; } #panel-head .bar .seg { flex: none; }

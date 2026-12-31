@@ -285,7 +285,11 @@ path: string,
 /**
  * M 수정, A 추가, D 삭제, U 추적되지 않음.
  */
-kind: string, added: number, removed: number, };
+kind: string, added: number, removed: number, 
+/**
+ * 커밋하지 않은 것이 있으면 마지막 커밋과 견준 상태. 이것만 버릴 수 있다.
+ */
+loose: string | null, };
 
 type Changes = { root: string, branch: string | null, list: Array<Change>, };
 
@@ -469,6 +473,15 @@ locked: boolean,
  */
 error: string | null, };
 
+/**
+ * 버리지 못하고 그대로 둔 파일.
+ */
+type Kept = { path: string, why: string, 
+/**
+ * 휴지통에 넣지 못했을 뿐이라 바로 지우면 버릴 수 있다.
+ */
+trash: boolean, };
+
 type FolderScan = { path: string, 
 /**
  * Git 저장소면 그 루트. worktree나 하위 폴더를 골라도 원래 저장소를 가리킨다.
@@ -482,7 +495,15 @@ repos: Array<string>, };
 /**
  * 창 안에서 폴더를 고를 때 보여 주는 한 단계.
  */
-type FolderList = { path: string, parent: string | null, dirs: Array<FolderEntry>, };
+type FolderList = { path: string, parent: string | null, dirs: Array<FolderEntry>, 
+/**
+ * 파일을 고를 때만 채운다. 이름만 담는다.
+ */
+files: Array<string>, 
+/**
+ * 폴더가 아니라 파일의 경로를 적었으면 그 파일. `path`는 그 파일이 든 폴더다.
+ */
+file: string | null, };
 
 type FolderEntry = { name: string, path: string, 
 /**
@@ -629,6 +650,7 @@ interface Commands {
   rename_path: [{ root: string; path: string; name: string }, string];
   duplicate_path: [{ root: string; path: string }, string];
   remove_path: [{ root: string; path: string; forever: boolean }, null];
+  discard_changes: [{ cwd: string; paths: Array<string>; forever: boolean }, Array<Kept>];
   resolve_path: [{ bases: Array<string>; names: Array<string> }, string | null];
   tasks: [{ cwd: string; pr: boolean; state: string; filter: string; limit: number }, Array<Task>];
   task_detail: [{ cwd: string; pr: boolean; number: number }, TaskDetail];
@@ -642,7 +664,7 @@ interface Commands {
   git_commit_diff: [{ cwd: string; id: string }, Array<DiffLine>];
   tidy_text: [{ root: string; path: string; text: string }, Tidied | null];
   diff: [{ cwd: string; base?: string | null }, Array<DiffLine>];
-  list_dirs: [{ path?: string | null }, FolderList];
+  list_dirs: [{ path?: string | null; files?: boolean | null }, FolderList];
   scan_folder: [{ path: string }, FolderScan];
   clone_repo: [{ url: string; parent: string; name: string; out: Channel<string> }, string];
   cleanup_list: [{  }, Array<Candidate>];
