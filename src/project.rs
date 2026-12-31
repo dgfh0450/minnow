@@ -1,7 +1,7 @@
 //! 프로젝트 추가: 고른 폴더가 무엇인지 살피고, 주소로 저장소를 복제한다.
 
 use std::{
-    fs,
+    env, fs,
     io::Read,
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
@@ -19,6 +19,8 @@ const DEPTH: usize = 3;
 const MOST: usize = 100;
 /// 폴더가 아주 크면 여기까지만 찾는다.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// 홈 폴더 바로 아래의 개인 폴더. macOS는 이것을 읽을 때마다 허락을 묻는다. 저장소를 찾으려고 들어가지 않는다.
+const PRIVATE: &[&str] = &["Pictures", "Music", "Movies", "Library"];
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -29,6 +31,51 @@ pub struct Scan {
     pub root: Option<PathBuf>,
     /// 저장소가 아닌 폴더 안에서 찾은 저장소.
     pub repos: Vec<PathBuf>,
+}
+
+/// 창 안에서 폴더를 고를 때 보여 주는 한 단계.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FolderList"))]
+pub struct Listing {
+    pub path: PathBuf,
+    pub parent: Option<PathBuf>,
+    pub dirs: Vec<Dir>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "FolderEntry"))]
+pub struct Dir {
+    pub name: String,
+    pub path: PathBuf,
+    /// Git 저장소면 true.
+    pub repo: bool,
+}
+
+/// 창 안에서 폴더를 고를 때 쓴다. 비우면 홈 폴더. 숨김 폴더는 뺀다.
+pub fn list(path: Option<&Path>) -> Result<Listing> {
+    let path = match path.filter(|p| !p.as_os_str().is_empty()) {
+        Some(p) => std::path::absolute(p)?,
+        None => env::home_dir().context(t!("홈 폴더를 찾지 못함"))?,
+    };
+    if !path.is_dir() {
+        bail!("{}", tr!("폴더를 찾을 수 없음: {0}", path.display()));
+    }
+    let home = env::home_dir();
+    let mut dirs: Vec<Dir> = fs::read_dir(&path)?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .filter_map(|p| {
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            // 홈 폴더를 보여 주는 것만으로 허락을 묻는 창이 뜨지 않게, 그 안은 들여다보지 않는다.
+            (!name.starts_with('.')).then(|| Dir { repo: home.as_ref() != Some(&path) && p.join(".git").exists(), name, path: p })
+        })
+        .collect();
+    dirs.sort_by_key(|d| d.name.to_lowercase());
+    let parent = path.parent().map(Path::to_path_buf);
+    Ok(Listing { path, parent, dirs })
 }
 
 pub fn scan(path: &Path) -> Result<Scan> {
@@ -43,17 +90,26 @@ pub fn scan(path: &Path) -> Result<Scan> {
         Err(_) => {}
     }
     let (mut repos, start) = (Vec::new(), Instant::now());
-    find(&path, DEPTH, start, &mut repos);
+    let home = env::home_dir();
+    find(&path, DEPTH, start, &mut repos, home.as_deref());
     repos.sort();
     Ok(Scan { path, root: None, repos })
 }
 
-fn find(dir: &Path, depth: usize, start: Instant, out: &mut Vec<PathBuf>) {
+/// 홈 폴더 바로 아래에서 개인 폴더인지. 사용자가 그 폴더를 직접 고른 것은 여기에 해당하지 않는다.
+fn is_private(home: Option<&Path>, dir: &Path, name: &str) -> bool {
+    home == Some(dir) && PRIVATE.contains(&name)
+}
+
+fn find(dir: &Path, depth: usize, start: Instant, out: &mut Vec<PathBuf>, home: Option<&Path>) {
     let Ok(list) = fs::read_dir(dir) else { return };
     for e in list.flatten() {
         let name = e.file_name();
         // file_type은 링크를 따라가지 않는다. junction도 폴더로 치지 않는다.
         if !e.file_type().is_ok_and(|t| t.is_dir()) || name.to_string_lossy().starts_with('.') || name == "node_modules" || name == "target" {
+            continue;
+        }
+        if is_private(home, dir, &name.to_string_lossy()) {
             continue;
         }
         if out.len() >= MOST || start.elapsed() > PATIENCE {
@@ -64,7 +120,7 @@ fn find(dir: &Path, depth: usize, start: Instant, out: &mut Vec<PathBuf>) {
         if p.join(".git").is_dir() {
             out.push(p);
         } else if depth > 1 && !p.join(".git").exists() {
-            find(&p, depth - 1, start, out);
+            find(&p, depth - 1, start, out, home);
         }
     }
 }
@@ -160,6 +216,35 @@ mod tests {
         fs::create_dir_all(at).unwrap();
         git::git(at, &["init", "-q"]).unwrap();
         git::git(at, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "첫 커밋"]).unwrap();
+    }
+
+    #[test]
+    fn private_folders_are_skipped_only_directly_under_home() {
+        let home = Path::new("/Users/me");
+        assert!(is_private(Some(home), home, "Pictures"));
+        assert!(is_private(Some(home), home, "Library"));
+        // 저장소 안에 같은 이름의 폴더가 있으면 막지 않는다.
+        assert!(!is_private(Some(home), &home.join("Desktop/app"), "Pictures"));
+        assert!(!is_private(Some(home), home, "Desktop"));
+        assert!(!is_private(None, home, "Pictures"));
+    }
+
+    #[test]
+    fn lists_folders_for_the_in_app_picker() {
+        let base = std::env::temp_dir().join(format!("minnow-listing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        repo(&base.join("zeta"));
+        fs::create_dir_all(base.join("Alpha/inner")).unwrap();
+        fs::create_dir_all(base.join(".hidden")).unwrap();
+        fs::write(base.join("file.txt"), "x").unwrap();
+        let l = list(Some(&base)).unwrap();
+        assert_eq!(l.path, std::path::absolute(&base).unwrap());
+        assert_eq!(l.parent, base.parent().map(Path::to_path_buf));
+        // 파일과 숨김 폴더는 빼고, 이름 순서는 대소문자를 가리지 않는다.
+        assert_eq!(l.dirs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Alpha", "zeta"]);
+        assert!(!l.dirs[0].repo && l.dirs[1].repo);
+        assert!(list(Some(&base.join("file.txt"))).is_err());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

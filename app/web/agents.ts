@@ -8,7 +8,7 @@ const CLIS: Record<Cli, { name: string; site: string }> = {
 const AG: { list: Installed[] | null; config: Config | null } = { list: null, config: null };
 const cliOf = (a: {cli?: Cli} | null | undefined) => (a?.cli && CLIS[a.cli] ? a.cli : 'claude');
 const cliName = (a: {cli?: Cli}) => CLIS[cliOf(a)].name;
-const cliConf = (id: Cli): AgentConf => ({ off: false, model: '', models: [], args: '', ...AG.config?.agents?.[id] });
+const cliConf = (id: Cli): AgentConf => ({ off: false, model: '', models: [], args: '', command: '', ...AG.config?.agents?.[id] });
 /** 쓸 수 있는 것. 옛 데몬이거나 아직 찾는 중이면 Claude만 있다고 본다. */
 const usable = (): Cli[] => { const on = (AG.list || []).filter(x => x.path && !cliConf(x.cli).off).map(x => x.cli); return on.length ? on : ['claude']; };
 const mainCli = (): Cli => { const own = AG.config?.default_agent; return own && usable().includes(own) ? own : usable()[0]!; };
@@ -108,6 +108,7 @@ function agentGroups(): SettingGroup[] {
       { id: k, label: tr`${name} 사용`, desc: k !== 'claude' ? tr`${path} · 오른쪽의 대화 기록 검색과 MCP·플러그인 고르기는 아직 Claude에서만 됩니다.` : path, words, make: () => sw(!c.off, v => setAgent(k, v ? 'on' : 'off').then(() => drawSettings()), { disabled: only }) },
       { id: `${k}-models`, label: tr`${name}에서 쓸 모델`, desc: tr('여러 개 고를 수 있습니다. 고른 것이 새 탭 메뉴에 바로 나옵니다. 하나도 고르지 않으면 새 작업에서 모두 보여 줍니다.'), words: `${words} model ${tr('모델')}`, make: () => modelChips(k, c.models || [], v => setAgent(`${k}-models`, v.join(',')).then(() => drawSettings())) },
       { id: `${k}-model`, label: tr`${name} 기본 모델`, desc: tr('새로 여는 탭부터 적용됩니다. 새 작업에서 따로 고를 수도 있습니다.'), words: `${words} model ${tr('모델')}`, make: () => modelPick(k, c.model, v => setAgent(`${k}-model`, v)) },
+      { id: `${k}-command`, label: tr`${name} 실행 명령`, desc: MAC ? tr('앞으로 여는 탭은 이 명령으로 시작합니다. 비우면 찾은 프로그램을 씁니다. 터미널에서 쓰는 별칭과 함수도 됩니다. 함수나 스크립트는 받은 인자를 그대로 넘겨야 합니다.') : tr('앞으로 여는 탭은 이 명령으로 시작합니다. 비우면 찾은 프로그램을 씁니다. 프로그램이나 스크립트의 이름 또는 전체 경로를 적으세요.'), words: `${words} command alias ccc ${tr('실행 명령 별칭')}`, make: () => line(c.command, v => setAgent(`${k}-command`, v).then(async r => { if (r !== false) { await loadAgents(); drawSettings(); } return r; }), { hint: { claude: 'claude', codex: 'codex', antigravity: 'agy' }[k], wide: true }) },
       { id: `${k}-args`, label: tr`${name} 추가 인자`, desc: tr('실행할 때 뒤에 붙입니다. 띄어쓰기로 나누고, 띄어쓰기가 든 값은 따옴표로 묶으세요.'), words: `${words} args option ${tr('옵션 권한')}`, make: () => line(c.args, v => setAgent(`${k}-args`, v), { hint: { claude: '--permission-mode plan', codex: '-s workspace-write', antigravity: '--mode plan' }[k], wide: true }) },
     ]];
   })];

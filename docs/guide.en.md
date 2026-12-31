@@ -66,7 +66,7 @@ A desktop notification appears when Claude waits for approval or an answer, fini
 
 The bell shows Activity in the left sidebar: agents that need attention or have finished, and messages you received. You can answer questions right there.
 
-Add projects with the button above the left list. Pick a folder on your computer or clone a Git address. You can open a folder that isn't a repository, but Git features such as worktrees don't work there.
+Add projects with the button above the left list. Pick a folder on your computer or clone a Git address. You can open a folder that isn't a repository, but Git features such as worktrees don't work there. If the repository already has worktrees, for example from Orca, you can choose which ones to import. For a project you already added, right-click it and choose "Import existing worktrees".
 
 Click memory or ports in the status bar to see them by worktree. Memory is measured every 10 seconds only while the window is visible, and ports only while the list is open.
 
@@ -154,7 +154,7 @@ Change them on the Settings page or with `minnow config`. These are the names us
 | Key | Default | Meaning |
 |---|---|---|
 | `default-agent` | claude | Agent used first for new tabs and new work: `claude`, `codex`, or `antigravity` |
-| `claude` `codex` `antigravity` | on | Whether to use it. Add `-model` (default model), `-models` (models in the menu, separated by commas), or `-args` (extra arguments) |
+| `claude` `codex` `antigravity` | on | Whether to use it. Add `-model` (default model), `-models` (models in the menu, separated by commas), `-args` (extra arguments), or `-command` (command to run instead of the program, such as `ccc`) |
 | `max-builds` | 2 | How many `minnow run` commands and automatic installs run at once. 0 means no limit |
 | `image-mb` | 10 | Images kept per agent. 0 turns them off |
 | `scrollback-mb` | 2 | Past output kept per terminal (1 to 100), from the next tab you open |

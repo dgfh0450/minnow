@@ -999,7 +999,7 @@ async function removeWorktree(id: string) {
   if (!x) return;
   if (!x.linked) return toast(tr('원래 저장소나 일반 폴더는 지우지 않습니다'), true);
   const running = st.agents.filter(a => a.space === id && live(a)).map(nameOf);
-  if (!await ask(tr('worktree를 지울까요?'), tr`${x.title}\n${x.path}\n\n폴더 전체를 지우고 브랜치는 남깁니다.${running.length ? tr`\n먼저 끝낼 탭: ${running.join(', ')}` : ''}`, tr('지우기'), true, 'worktree')) return;
+  if (!await ask(tr('worktree를 지울까요?'), tr`${x.title}\n${x.path}\n\n폴더 전체를 지우고 브랜치는 남깁니다.${running.length ? tr`\n먼저 끝낼 탭: ${running.join(', ')}` : ''}${x.adopted ? tr('\n\nminnow 밖에서 만든 worktree입니다. 다른 프로그램에서 쓰고 있어도 폴더가 사라집니다. 목록에서만 빼려면 우클릭 메뉴의 "목록에서만 빼기"를 쓰세요.') : ''}`, tr('지우기'), true, x.adopted ? undefined : 'worktree')) return;
   const lost = lostIn(id);
   if (lost.length && !await ask(tr('저장하지 않은 파일이 있습니다'), tr`${lost.join(', ')}\n\n고친 내용을 버릴까요?`, tr('버리기'), true)) return;
   const run = (force: boolean) => slow('remove_worktree', { cwd: '', target: id, force });
@@ -1030,7 +1030,7 @@ function spaceMenu(e: MouseEvent, id: string) {
     x.root && [tr('이 프로젝트에 새 작업'), () => newWork(projectKey(x)), keyName('N')], '-',
     [MAC ? tr('Finder에서 보기') : tr('파일 탐색기에서 보기'), () => invoke('open_outside', { target: x.path, reveal: false }).catch(fail)],
     copyItem(tr('경로'), x.path), copyItem(tr('이름'), x.title), copyItem(tr('브랜치 이름'), x.branch), copyItem('ID', x.id),
-    '-', x.linked ? [tr('worktree 삭제'), () => removeWorktree(id), '', true]
+    '-', x.adopted && [tr('목록에서만 빼기'), () => act('forget_space', { space: id })], x.linked ? [tr('worktree 삭제'), () => removeWorktree(id), '', true]
       : [tr('목록에서 지우기'), () => act('forget_space', { space: id }), '', true],
   ]);
 }

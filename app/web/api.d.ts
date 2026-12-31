@@ -35,7 +35,11 @@ issue: number | null,
 /**
  * 창이 아니라 명령으로 만들었는지.
  */
-cli: boolean, };
+cli: boolean, 
+/**
+ * minnow 밖에서 만든 worktree를 가져온 것인지.
+ */
+adopted: boolean, };
 
 type Project = { worktrees: string, 
 /**
@@ -190,7 +194,11 @@ models: Array<string>,
 /**
  * 실행할 때 덧붙일 인자.
  */
-args: string, };
+args: string, 
+/**
+ * 프로그램 대신 실행할 명령(예: ccc). 비우면 찾은 프로그램을 쓴다.
+ */
+command: string, };
 
 type Config = { 
 /**
@@ -236,7 +244,7 @@ agents_chosen: boolean, agents: { [key in Cli]?: AgentConf }, };
 
 type Mark = "read" | "unread" | "clear";
 
-type Op = { "op": "ping" } | { "op": "shutdown", force: boolean, } | { "op": "watch", seen: number, seen_screen: [number, number], focus?: string | null, aux?: string | null, } | { "op": "poke" } | { "op": "list" } | { "op": "new" } & NewAgent | { "op": "input", agent: string, data: string, } | { "op": "paste", agent: string, text: string, } | { "op": "resize", rows: number, aux_rows: number, cols: number, focus?: string | null, aux?: string | null, } | { "op": "image", agent: string, id: number, } | { "op": "slot" } | { "op": "scroll", agent: string, delta: number, } | { "op": "history", agent: string, } | { "op": "scroll_to", agent: string, row: number, } | { "op": "stop", agent: string, } | { "op": "resume", agent: string, } | { "op": "recover", open: boolean, } | { "op": "theme", light: boolean, } | { "op": "sleep", agent: string, } | { "op": "config", set?: [string, string] | null, } | { "op": "forget", agent: string, } | { "op": "deliver", agent: string, } | { "op": "send", to: string, body: string, } | { "op": "ask", question: string, } | { "op": "reply", id: number, body: string, } | { "op": "done", summary: string, failed: boolean, } | { "op": "read", agent: string, lines: number, } | { "op": "inbox", mark_read: boolean, } | { "op": "mail", ids: Array<number>, set: Mark, } | { "op": "agents" } | { "op": "pids" } | { "op": "remove_worktree", cwd: string, target: string, force: boolean, } | { "op": "spaces" } | { "op": "edit_space", space: string, title?: string | null, memo?: string | null, } | { "op": "forget_space", space: string, } | { "op": "rename", agent: string, name: string, } | { "op": "visit", space: string, } | { "op": "check_pr", space: string, wait: boolean, } | { "op": "send_ci", space: string, agent: string, } | { "op": "project", cwd: string, set?: ProjectSet | null, } | { "op": "projects" } | { "op": "drop_project", root: string, } | { "op": "hook", run: number, event: HookEvent, };
+type Op = { "op": "ping" } | { "op": "shutdown", force: boolean, } | { "op": "watch", seen: number, seen_screen: [number, number], focus?: string | null, aux?: string | null, } | { "op": "poke" } | { "op": "list" } | { "op": "new" } & NewAgent | { "op": "input", agent: string, data: string, } | { "op": "paste", agent: string, text: string, } | { "op": "resize", rows: number, aux_rows: number, cols: number, focus?: string | null, aux?: string | null, } | { "op": "image", agent: string, id: number, } | { "op": "slot" } | { "op": "scroll", agent: string, delta: number, } | { "op": "history", agent: string, } | { "op": "scroll_to", agent: string, row: number, } | { "op": "stop", agent: string, } | { "op": "resume", agent: string, } | { "op": "recover", open: boolean, } | { "op": "theme", light: boolean, } | { "op": "sleep", agent: string, } | { "op": "config", set?: [string, string] | null, } | { "op": "forget", agent: string, } | { "op": "deliver", agent: string, } | { "op": "send", to: string, body: string, } | { "op": "ask", question: string, } | { "op": "reply", id: number, body: string, } | { "op": "done", summary: string, failed: boolean, } | { "op": "read", agent: string, lines: number, } | { "op": "inbox", mark_read: boolean, } | { "op": "mail", ids: Array<number>, set: Mark, } | { "op": "agents" } | { "op": "pids" } | { "op": "remove_worktree", cwd: string, target: string, force: boolean, } | { "op": "spaces" } | { "op": "edit_space", space: string, title?: string | null, memo?: string | null, } | { "op": "forget_space", space: string, } | { "op": "worktrees", cwd: string, } | { "op": "adopt", cwd: string, paths: Array<string>, } | { "op": "rename", agent: string, name: string, } | { "op": "visit", space: string, } | { "op": "check_pr", space: string, wait: boolean, } | { "op": "send_ci", space: string, agent: string, } | { "op": "project", cwd: string, set?: ProjectSet | null, } | { "op": "projects" } | { "op": "drop_project", root: string, } | { "op": "hook", run: number, event: HookEvent, };
 
 type ScreenData = { agent: string, frame: Frame, };
 
@@ -458,6 +466,17 @@ root: string | null,
  */
 repos: Array<string>, };
 
+/**
+ * 창 안에서 폴더를 고를 때 보여 주는 한 단계.
+ */
+type FolderList = { path: string, parent: string | null, dirs: Array<FolderEntry>, };
+
+type FolderEntry = { name: string, path: string, 
+/**
+ * Git 저장소면 true.
+ */
+repo: boolean, };
+
 type Sheet = { names: Array<SheetName>, 
 /**
  * 읽은 시트의 번호.
@@ -538,6 +557,8 @@ type Branch = { name: string,
  */
 remote: string | null, at: number, };
 
+type Worktree = { path: string, branch: string | null, locked: boolean, };
+
 type DiffLine = { text: string, 
 /**
  * 메모를 달 수 있는 줄의 파일과 줄 번호(지운 줄은 이전 번호).
@@ -608,8 +629,7 @@ interface Commands {
   git_commit_diff: [{ cwd: string; id: string }, Array<DiffLine>];
   tidy_text: [{ root: string; path: string; text: string }, Tidied | null];
   diff: [{ cwd: string; base?: string | null }, Array<DiffLine>];
-  pick_folder: [{ from?: string | null }, string | null];
-  pick_folders: [{ from?: string | null }, Array<string>];
+  list_dirs: [{ path?: string | null }, FolderList];
   scan_folder: [{ path: string }, FolderScan];
   clone_repo: [{ url: string; parent: string; name: string; out: Channel<string> }, string];
   cleanup_list: [{  }, Array<Candidate>];

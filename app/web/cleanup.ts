@@ -87,7 +87,7 @@ function cleanupRow(r: CleanupRow) {
 }
 
 async function deletePicked(list: CleanupRow[]) {
-  const running = list.filter(r => r.tabs).length, line = (r: CleanupRow) => `${r.title}  (${disk(r.size) || tr('크기 모름')})\n${r.path}`;
+  const running = list.filter(r => r.tabs).length, line = (r: CleanupRow) => `${r.title}  (${disk(r.size) || tr('크기 모름')})\n${r.path}${st.spaces.find(x => x.id === r.id)?.adopted ? `\n${tr('minnow 밖에서 만든 worktree입니다. 다른 프로그램에서 쓰고 있어도 폴더가 사라집니다.')}` : ''}`;
   if (!await ask(tr`worktree ${list.length}개를 지울까요?`, tr`${list.map(line).join('\n\n')}\n\n폴더 전체를 지우고 브랜치는 남깁니다.${running ? tr`\n그중 ${running}개에서 열려 있는 탭은 먼저 끝냅니다.` : ''}\n잃는 것이 있는 worktree는 지우기 전에 따로 묻습니다.`, tr('지우기'), true)) return;
   const kept: (CleanupRow & { why: string })[] = [], failed: string[] = [];
   let n = 0, freed = 0;

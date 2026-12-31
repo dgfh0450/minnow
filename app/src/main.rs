@@ -20,8 +20,7 @@ use anyhow::Result;
 use minnow::{cleanup, connect, files, git, github, graph, lang, panel, platform, project, proto::*, sessions, sheet, t, tidy, usage};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime::spawn_blocking, ipc::Channel};
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+use tauri::{AppHandle, Manager, State, async_runtime::spawn_blocking, ipc::Channel};
 
 type Answer<T = Value> = Result<T, String>;
 
@@ -319,30 +318,8 @@ async fn diff(cwd: PathBuf, base: Option<String>) -> Answer<Vec<git::DiffLine>> 
 }
 
 #[tauri::command]
-async fn pick_folder(window: WebviewWindow, from: Option<PathBuf>) -> Answer<Option<String>> {
-    background(move || {
-        let picked = picker(&window, from).blocking_pick_folder();
-        Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
-    })
-    .await
-}
-
-#[tauri::command]
-async fn pick_folders(window: WebviewWindow, from: Option<PathBuf>) -> Answer<Vec<String>> {
-    background(move || {
-        let picked = picker(&window, from).blocking_pick_folders().unwrap_or_default();
-        Ok(picked.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
-    })
-    .await
-}
-
-/// 부모 창을 정하지 않으면 다른 창 뒤에 떠서 아무 일도 없는 것처럼 보인다.
-fn picker(window: &WebviewWindow, from: Option<PathBuf>) -> FileDialogBuilder<tauri::Wry> {
-    let d = window.dialog().file().set_parent(window).set_title(t!("폴더 선택"));
-    match from.filter(|p| p.is_dir()) {
-        Some(p) => d.set_directory(p),
-        None => d,
-    }
+async fn list_dirs(path: Option<PathBuf>) -> Answer<project::Listing> {
+    background(move || project::list(path.as_deref())).await
 }
 
 #[tauri::command]
@@ -425,13 +402,12 @@ fn main() {
     // minnow 안의 셸에서 열어도 에이전트가 아니라 사용자의 요청으로 보낸다. 아직 스레드가 없다.
     unsafe { std::env::remove_var("MINNOW_AGENT") };
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         // 첫 글자부터 고른 언어로 그려지게 어떤 스크립트보다 먼저 알려 준다.
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("lang").js_init_script(lang_script()).build())
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![
             call, call_slow, focus, watch, tree, changes, read_file, read_image, read_sheet, disk_version, save_file, original, diff,
-            pick_folder, pick_folders, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
+            list_dirs, scan_folder, clone_repo, stop_clone, cleanup_list, cleanup_sizes, stop_cleanup, sessions, search_sessions, delete_session, branches, search_github, open_outside,
             list_files, grep, create_path, rename_path, duplicate_path, remove_path, resolve_path, tasks, task_detail,
             git_graph, git_commit, git_commit_diff, tidy_text, set_lang, notify_set, notify_test, memory, ports, stop_port, update_check, update_install, update_stop
         ])

@@ -16,6 +16,8 @@ interface Answers {
   agents: Installed[];
   pids: Record<string, number[]>;
   spaces: Space[];
+  worktrees: Worktree[];
+  adopt: number;
   check_pr: Space;
   project: ProjectInfo;
   projects: Record<string, Project>;

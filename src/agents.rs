@@ -1,7 +1,7 @@
 //! 지원하는 에이전트 프로그램: 찾기, 모델 목록, 실행 인자, 대화 기록에서 세션 찾기.
 //! 각 프로그램의 전역 설정은 고치지 않는다. 실행할 때 넘기는 인자만 쓰고, 기록은 읽기만 한다.
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     env, fs,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
@@ -10,7 +10,7 @@ use std::{
     time::{Duration, UNIX_EPOCH},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -184,13 +184,65 @@ impl Cli {
     }
 }
 
+/// 띄울 프로그램과 맨 앞에 둘 인자. 설정한 실행 명령(예: `ccc`)이 있으면 그것을, 없으면 찾은 프로그램을 쓴다.
+/// Unix에서 이름만 적은 명령은 터미널에서 친 것과 같게 사용자 셸로 띄운다. 별칭과 셸 함수도 된다.
+pub fn launcher(cli: Cli, conf: &AgentConf) -> Result<(PathBuf, Vec<String>)> {
+    let mut words = split_args(&conf.command)?.into_iter();
+    let Some(name) = words.next() else {
+        return Ok((cli.find().with_context(|| tr!("이 PC에서 찾지 못한 에이전트: {0}", cli.title()))?, Vec::new()));
+    };
+    let rest: Vec<String> = words.collect();
+    let missing = || tr!("실행 명령을 찾지 못함: {0}", name);
+    if name.contains(['/', '\\']) {
+        let path = match name.strip_prefix("~/") {
+            Some(p) => env::home_dir().unwrap_or_default().join(p),
+            None => PathBuf::from(&name),
+        };
+        return Ok((Some(path).filter(|p| p.is_file()).with_context(missing)?, rest));
+    }
+    if cfg!(windows) {
+        return Ok((platform::find_installed(&name, Vec::new()).with_context(missing)?, rest));
+    }
+    let shell = platform::user_shell().0;
+    let args = shell_args(&shell, &name, &rest);
+    Ok((shell, args))
+}
+
+/// 뒤에 붙는 인자를 그대로 `name`에 넘기는 셸 인자.
+/// 작업 제어를 끄지 않으면 명령이 다른 프로세스 그룹이 되어, 탭을 닫아도 남는다.
+fn shell_args(shell: &Path, name: &str, rest: &[String]) -> Vec<String> {
+    let quoted: String = rest.iter().map(|a| format!(" '{}'", a.replace('\'', r"'\''"))).collect();
+    let mut args: Vec<String> = ["-l", "-i", "-c"].map(String::from).into();
+    if shell.file_name().is_some_and(|n| n == "fish") {
+        args.push(format!("status job-control none\n{name}{quoted} $argv"));
+    } else {
+        // 별칭은 줄 단위로 펼쳐지므로 줄을 나눈다. 마지막 인자는 $0이다.
+        args.extend([format!("set +m\n{name}{quoted} \"$@\""), name.into()]);
+    }
+    args
+}
+
+/// 첫 낱말은 따옴표 없이 셸에 들어가므로(별칭을 펼치려면 그래야 한다) 이름에 쓰는 글자만 받는다.
+pub fn check_command(c: &str) -> Result<()> {
+    let words = split_args(c)?;
+    let Some(name) = words.first() else { return Ok(()) };
+    let plain = !name.starts_with('-') && name.chars().all(|c| c.is_alphanumeric() || "._+-".contains(c));
+    if !(plain || name.contains(['/', '\\'])) || c.chars().any(char::is_control) {
+        bail!("{}", tr!("실행 명령이 올바르지 않음: {0}", c));
+    }
+    Ok(())
+}
+
 /// 설치된 것과 없는 것을 모두 돌려준다. 모델 목록을 물어보느라 몇 초 걸릴 수 있다.
-pub fn installed() -> Vec<Installed> {
+pub fn installed(all: &BTreeMap<Cli, AgentConf>) -> Vec<Installed> {
     std::thread::scope(|s| {
         let jobs = Cli::ALL.map(|cli| {
+            let conf = conf(all, cli);
             s.spawn(move || {
-                let path = cli.find();
-                let models = path.as_deref().map(|p| cli.models(p)).unwrap_or_default();
+                let found = cli.find();
+                let models = found.as_deref().map(|p| cli.models(p)).unwrap_or_default();
+                // 원래 프로그램을 못 찾아도 실행 명령을 정해 두었으면 쓸 수 있다.
+                let path = Some(conf.command.trim()).filter(|c| !c.is_empty()).map(PathBuf::from).or(found);
                 Installed { cli, name: cli.title().into(), path, models }
             })
         });
@@ -229,7 +281,7 @@ pub fn split_args(s: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-pub fn conf(all: &std::collections::BTreeMap<Cli, AgentConf>, cli: Cli) -> AgentConf {
+pub fn conf(all: &BTreeMap<Cli, AgentConf>, cli: Cli) -> AgentConf {
     all.get(&cli).cloned().unwrap_or_default()
 }
 
@@ -413,5 +465,43 @@ mod tests {
         assert_eq!(id(pick(f(&["a", "b"]), &["a".into()], false)).as_deref(), Some("b"));
         assert_eq!(id(pick(f(&["a", "b"]), &[], false)), None);
         assert_eq!(id(pick(f(&["a", "b"]), &[], true)).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn checks_commands() {
+        for ok in ["", " ccc ", "ccc --model opus", "/usr/local/bin/ccc", "~/bin/ccc -x", "'/my dir/ccc'"] {
+            assert!(check_command(ok).is_ok(), "{ok}");
+        }
+        for bad in ["ccc;ls", "$(ls)", "-x", "a&&b", "ccc 'x", "ccc\nls", "FOO=1 ccc"] {
+            assert!(check_command(bad).is_err(), "{bad}");
+        }
+        let missing = AgentConf { command: "/no/such/ccc".into(), ..Default::default() };
+        assert!(launcher(Cli::Claude, &missing).is_err());
+    }
+
+    /// 별칭과 함수가 받은 인자를 바꾸지 않고 넘기고, 탭의 프로세스 그룹 안에서 돈다.
+    #[test]
+    #[cfg(unix)]
+    fn runs_aliases_and_functions() {
+        for shell in ["/bin/zsh", "/bin/bash"].map(Path::new).into_iter().filter(|p| p.exists()) {
+            let home = temp(&format!("alias-{}", shell.file_name().unwrap().display()));
+            let rc = "alias ccc='printf \"[%s]\" one'\nfff() { printf '(%s)' \"$@\"; }\nppp() { /bin/sh -c 'ps -o pgid= -p $$'; true; }\n";
+            for f in [".zshrc", ".bash_profile"] {
+                fs::write(home.join(f), rc).unwrap();
+            }
+            let run = |name: &str, more: &[&str]| {
+                let mut cmd = Command::new(shell);
+                cmd.args(shell_args(shell, name, &["it's".into()])).args(more).env("HOME", &home).env("ZDOTDIR", &home);
+                std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+                let child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+                let id = child.id();
+                (id, String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap())
+            };
+            assert_eq!(run("ccc", &["a b", "$HOME"]).1, "[one][it's][a b][$HOME]", "{shell:?}");
+            assert_eq!(run("fff", &["--resume", "x"]).1, "(it's)(--resume)(x)", "{shell:?}");
+            let (id, group) = run("ppp", &[]);
+            assert_eq!(group.trim(), id.to_string(), "{shell:?}");
+            fs::remove_dir_all(home).unwrap();
+        }
     }
 }

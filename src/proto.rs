@@ -96,6 +96,9 @@ pub struct Space {
     /// 창이 아니라 명령으로 만들었는지.
     #[serde(default)]
     pub cli: bool,
+    /// minnow 밖에서 만든 worktree를 가져온 것인지.
+    #[serde(default)]
+    pub adopted: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -324,6 +327,8 @@ pub struct AgentConf {
     pub models: Vec<String>,
     /// 실행할 때 덧붙일 인자.
     pub args: String,
+    /// 프로그램 대신 실행할 명령(예: ccc). 비우면 찾은 프로그램을 쓴다.
+    pub command: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -442,6 +447,10 @@ pub enum Op {
     /// 표시 이름이나 메모를 바꾼다.
     EditSpace { space: String, title: Option<String>, memo: Option<String> },
     ForgetSpace { space: String },
+    /// 저장소에 있지만 목록에는 없는 worktree.
+    Worktrees { cwd: PathBuf },
+    /// 그중 고른 것을 목록에 넣는다. 폴더는 옮기지 않는다.
+    Adopt { cwd: PathBuf, paths: Vec<PathBuf> },
     /// 탭 이름을 바꾼다. 비우면 대화 제목을 따른다.
     Rename { agent: String, name: String },
     /// 사용자가 이 worktree의 탭으로 전환했다.

@@ -715,13 +715,11 @@ fn new_agent(d: &D, from: Option<&str>, mut n: NewAgent) -> Result<Value> {
         if conf.off && n.resume.is_none() {
             bail!("{}", tr!("설정에서 쓰지 않기로 한 에이전트: {0}", cli.title()));
         }
-        if cli.reports() {
-            if n.permission_mode.is_some() || n.mcp.is_some() || n.plugins.is_some() {
-                bail!("{}", t!("--permission-mode, --mcp, --plugins는 Claude에만 쓸 수 있음"));
-            }
-            if cli.find().is_none() {
-                bail!("{}", tr!("이 PC에서 찾지 못한 에이전트: {0}", cli.title()));
-            }
+        if cli.reports() && (n.permission_mode.is_some() || n.mcp.is_some() || n.plugins.is_some()) {
+            bail!("{}", t!("--permission-mode, --mcp, --plugins는 Claude에만 쓸 수 있음"));
+        }
+        if cli.reports() || !conf.command.is_empty() {
+            agents::launcher(cli, &conf)?;
         }
         // 빈 글은 기본 모델을 쓰지 않고 프로그램에 맡긴다는 뜻이다.
         n.model = Some(n.model.unwrap_or(conf.model)).filter(|m| !m.trim().is_empty());
@@ -1194,10 +1192,12 @@ fn launch(d: &D, id: &str) -> Result<()> {
     };
     let shell = info.tab != Tab::Claude;
     let reports = !shell && info.cli.reports();
-    let program = match info.cli {
-        _ if shell => PathBuf::new(),
-        Cli::Claude => workspace::claude().into(),
-        cli => cli.find().with_context(|| tr!("이 PC에서 찾지 못한 에이전트: {0}", cli.title()))?,
+    let conf = agents::conf(&config.agents, info.cli);
+    let (program, lead) = match info.cli {
+        _ if shell => Default::default(),
+        // 못 찾아도 이름 그대로 띄워 본다.
+        Cli::Claude if conf.command.is_empty() => (workspace::claude().into(), Vec::new()),
+        cli => agents::launcher(cli, &conf)?,
     };
     // env_clear가 지우지 않게 스크립트의 변수는 나중에 넣는다.
     let script = if info.setup { Some(setup_command(d, &info)?) } else { None };
@@ -1212,7 +1212,9 @@ fn launch(d: &D, id: &str) -> Result<()> {
         c.args(args);
         c
     } else {
-        CommandBuilder::new(&program)
+        let mut c = CommandBuilder::new(&program);
+        c.args(lead);
+        c
     };
     cmd.env_clear();
     for (k, v) in env::vars_os() {
@@ -1634,6 +1636,15 @@ fn recover(d: &D, open: bool) -> Value {
     })
 }
 
+/// 저장소에 있지만 목록에는 없는 worktree. Orca처럼 다른 프로그램이 만든 것도 나온다.
+fn unlisted(d: &D, cwd: &Path) -> Result<Vec<git::Worktree>> {
+    let mut list = git::worktrees(cwd)?.split_off(1);
+    let s = d.lock();
+    // 폴더가 사라진 것은 git에 기록만 남아 있는 것이다.
+    list.retain(|w| w.path.canonicalize().is_ok_and(|p| s.space_at(&p).is_none()));
+    Ok(list)
+}
+
 /// worktree의 에이전트와 터미널을 끝내고 폴더 전체를 지운다.
 fn remove_worktree(d: &D, from: Option<&str>, cwd: &Path, target: &str, force: bool) -> Result<Value> {
     if force && from.is_some() {
@@ -1929,6 +1940,10 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                                     agents::split_args(&v)?;
                                     x.args = v;
                                 }
+                                "command" => {
+                                    agents::check_command(&v)?;
+                                    x.command = v.trim().to_string();
+                                }
                                 _ => bail!("{}", tr!("모르는 설정: {0}", k)),
                             }
                             c.agents.insert(Cli::parse(name)?, x);
@@ -2060,7 +2075,11 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             });
             Value::Null
         }
-        Op::Agents => serde_json::to_value(agents::installed())?,
+        Op::Agents => {
+            // 몇 초 걸릴 수 있으므로 잠근 채로 부르지 않는다.
+            let all = d.lock().config.agents.clone();
+            serde_json::to_value(agents::installed(&all))?
+        }
         Op::Pids => {
             let s = d.lock();
             let all: BTreeMap<&str, Vec<u32>> =
@@ -2109,6 +2128,21 @@ fn handle(d: &D, req: Request) -> Result<Value> {
                 Ok(())
             })?;
             Value::Null
+        }
+        Op::Worktrees { cwd } => serde_json::to_value(unlisted(d, &cwd)?)?,
+        Op::Adopt { cwd, paths } => {
+            if from.is_some() {
+                bail!("{}", t!("사용자만 할 수 있음"));
+            }
+            // 이 저장소의 worktree로 확인된 것만 받는다.
+            let list = unlisted(d, &cwd)?;
+            let mut n = 0;
+            for w in list.iter().filter(|w| paths.contains(&w.path)) {
+                let id = ensure_space(d, &w.path, false)?;
+                d.update(|s| s.find_space(&id).map(|x| x.adopted = true))?;
+                n += 1;
+            }
+            json!(n)
         }
         Op::Visit { space } => {
             let root = {

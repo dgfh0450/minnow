@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use minisign_verify::{PublicKey, Signature};
 use minnow::{platform, t};
 use serde::{Deserialize, Serialize};
@@ -190,7 +190,7 @@ fn run(setup: &Path, sig: &str, dir: &Path) -> Result<()> {
     let status = Command::new(setup).raw_arg(format!("/S /D={}", dir.display())).status().context(t!("설치하지 못함"))?;
     drop(f);
     if !status.success() {
-        bail!("{}: {}", t!("설치하지 못함"), status);
+        anyhow::bail!("{}: {}", t!("설치하지 못함"), status);
     }
     Ok(())
 }
@@ -228,7 +228,7 @@ fn run(dmg: &Path, sig: &str, app_bundle: &Path) -> Result<()> {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn run(_: &Path, _: &str, _: &Path) -> Result<()> {
-    bail!("{}", t!("이 OS용 설치 파일이 없음"))
+    anyhow::bail!("{}", t!("이 OS용 설치 파일이 없음"))
 }
 
 #[cfg(test)]

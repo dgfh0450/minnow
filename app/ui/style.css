@@ -474,6 +474,12 @@ dialog.huge { width: 94vw; } .huge .image-view { height: 72vh; }
 .way { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 13px; border: 1px solid var(--line); border-radius: 9px; text-align: left; } .way:hover, .way:focus-visible { background: var(--over); border-color: var(--edge-5); outline: none; } .way svg { width: 18px; height: 18px; flex: none; } .way b, .way small, .picked b, .picked small { display: block; font-weight: 500; } .way small, .picked small { color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
 .picked { display: flex; gap: 11px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; user-select: text; } .picked svg { flex: none; width: 18px; height: 18px; }
 .found-repos { display: flex; flex-direction: column; gap: 8px; max-height: 45vh; overflow: auto; }
+.dir-where { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-width: 0; } .dir-where input { flex: 1; min-width: 0; } .dir-where .btn { flex: none; } small.block { display: block; overflow-wrap: anywhere; }
+.dir-list { display: flex; flex-direction: column; gap: 2px; height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 9px; padding: 4px; margin-bottom: 8px; }
+.dir-row { display: flex; align-items: center; gap: 6px; border-radius: 6px; padding-right: 6px; } .dir-row:hover { background: var(--hover); }
+.dir-row input { margin: 0 0 0 6px; flex: none; }
+.dir-name { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px 8px; text-align: left; } .dir-name svg { width: 16px; height: 16px; flex: none; color: var(--muted); } .dir-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-repo { color: var(--muted); font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; flex: none; }
 .clone-note { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 inherit; font-family: inherit; color: var(--muted); max-height: 160px; overflow: auto; user-select: text; } .clone-note.bad { color: var(--alert); }
 .first { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 10px; border-radius: 7px; color: var(--muted); font-size: 12px; } .first:hover { background: var(--hover); color: var(--text); } .first svg { width: 13px; height: 13px; }
 /* worktree 정리 */

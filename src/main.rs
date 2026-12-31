@@ -163,7 +163,7 @@ enum Cmd {
     },
     /// 설정을 보거나 바꾼다: sleep-minutes, max-running, max-builds, image-mb, mcp, plugins, shell,
     /// check-merged, check-ci, check-review, check-conflict, default-agent,
-    /// claude·codex·antigravity (on, off), 그 뒤에 -model, -models, -args를 붙인 것
+    /// claude·codex·antigravity (on, off), 그 뒤에 -model, -models, -args, -command를 붙인 것
     Config { key: Option<String>, value: Option<String> },
     /// 표시 언어를 보거나 바꾼다: system, ko, en
     Lang { value: Option<String> },

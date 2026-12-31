@@ -33,9 +33,42 @@ function revealProject(root: string | null) {
   [...$('list').querySelectorAll<HTMLElement>('.project')].find(el => el.dataset.key === root)?.scrollIntoView({ block: 'nearest' });
 }
 
+/**
+ * 폴더 고르기. OS 창 대신 앱 안에서 고른다. many이면 여러 개를 체크해 고르고, 체크한 것이 없으면 지금 보는 폴더를 고른다.
+ * 고르지 않고 닫으면 빈 목록을 돌려준다.
+ */
+async function pickFolders(from: string | null, many: boolean): Promise<string[]> {
+  const checked = new Set<string>();
+  let here: string | null = null, result: string[] = [];
+  // Enter는 창을 닫지 않고 적은 폴더로 간다.
+  const path = h('input', { spellcheck: false, 'aria-label': tr('폴더 경로'), onkeydown: e => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); e.stopPropagation(); show(path.value.trim()); } });
+  const up = h('button.btn', { type: 'button', onclick: () => parent && show(parent) }, tr('상위 폴더'));
+  const list = h('div.dir-list');
+  let parent: string | null = null;
+  const row = (x: FolderEntry) => {
+    const box = h('input', { type: 'checkbox', checked: checked.has(x.path), onchange: () => { if (box.checked) checked.add(x.path); else checked.delete(x.path); } });
+    return h('div.dir-row', {}, many && box, h('button.dir-name', { type: 'button', title: x.path, onclick: () => show(x.path) }, icon('folder'), h('span', {}, x.name), x.repo && h('small.dir-repo', {}, 'Git')));
+  };
+  const show = async (to: string | null) => {
+    let l: FolderList;
+    try { l = await invoke('list_dirs', { path: to }); } catch (e) { fail(e); return false; }
+    here = l.path;
+    parent = l.parent;
+    up.disabled = !parent;
+    path.value = l.path;
+    list.replaceChildren(...(l.dirs.length ? l.dirs.map(row) : [h('p.dim', {}, tr('하위 폴더가 없습니다.'))]));
+    return true;
+  };
+  if (!from || !await show(from)) await show(null);
+  const d = dialog(tr('폴더 고르기'), [h('div.dir-where', {}, up, path), list, h('small.dim', {}, many ? tr('체크한 폴더를 추가합니다. 체크한 것이 없으면 지금 보는 폴더를 씁니다.') : tr('지금 보는 폴더를 고릅니다. 폴더 이름을 누르면 들어갑니다.'))], {
+    ok: tr('선택'), wide: true, submit: async () => { if (path.value.trim() !== here && !await show(path.value.trim())) return false; if (!here) return false; result = many && checked.size ? [...checked] : [here]; return true; } });
+  await whenClosed(d);
+  return result;
+}
+
 async function browseProject() {
-  const picked = await invoke('pick_folders', { from: lastParent() || null }).catch(fail);
-  if (!picked?.length) return null;
+  const picked = await pickFolders(lastParent() || null, true);
+  if (!picked.length) return null;
   store('projectParent', upper(picked[0]!));
   const look = (p: string) => invoke('scan_folder', { path: p });
   if (picked.length > 1) {
@@ -56,17 +89,43 @@ async function registerAll(roots: string[]) {
   let last = null, n = 0;
   for (const r of new Set(roots)) { const v = await register(r); if (v) { last = v.root; n++; } }
   if (n) toast(tr`프로젝트 ${n}개를 추가했습니다`);
+  if (n) await importWorktrees(roots);
   return last;
+}
+/** 저장소에 이미 있는 worktree(Orca 등에서 만든 것)를 골라 목록에 넣는다. 폴더는 옮기지 않는다. */
+async function importWorktrees(roots: string[], asked = false) {
+  const found: [string, Worktree, HTMLInputElement][] = [];
+  for (const root of new Set(roots)) {
+    const list = await send('worktrees', { cwd: root }).catch(e => { if (asked) fail(e); return null; });
+    if (!list) { if (asked) return; continue; }
+    for (const w of list) found.push([root, w, h('input', { type: 'checkbox', checked: true })]);
+  }
+  if (!found.length) { if (asked) toast(tr('가져올 worktree가 없습니다')); return; }
+  await whenClosed(dialog(tr('기존 worktree 가져오기'), [h('p.text', {}, tr`이 저장소에 이미 있는 worktree ${found.length}개를 찾았습니다. 폴더는 옮기지 않고 그 자리에서 씁니다. 다른 프로그램과 함께 쓰는 폴더라면 한쪽에서 지울 때 양쪽에서 사라집니다.`),
+    h('div.found-repos', {}, found.map(([, w, box]) => h('label.check', { title: w.path }, box, h('span', {}, h('b', {}, w.branch || folderName(w.path)), h('small.dim.block', {}, w.path)))))],
+    { ok: tr('가져오기'), wide: true, cancel: tr('나중에'), submit: async () => {
+      let n = 0;
+      for (const root of new Set(found.map(f => f[0]))) {
+        const paths = found.filter(([r, , box]) => r === root && box.checked).map(([, w]) => w.path);
+        if (!paths.length) continue;
+        const got = await act('adopt', { cwd: root, paths });
+        if (got === undefined) return false;
+        n += got;
+      }
+      if (!n) { toast(tr('가져올 worktree를 고르세요'), true); return false; }
+      toast(tr`worktree ${n}개를 가져왔습니다. 이전 대화는 오른쪽의 세션 기록에서 이어서 열 수 있습니다.`);
+      return true;
+    } }));
 }
 /** 저장소를 등록하면서 worktree를 둘 곳을 확인받는다. */
 async function confirmProject(root: string) {
   let v;
   try { v = await send('project', { cwd: root, set: null }); } catch (e) { fail(e); return null; }
-  if (v.registered) { toast(tr`${folderName(v.root)}: 이미 추가된 프로젝트입니다`); return v.root; }
+  if (v.registered) { toast(tr`${folderName(v.root)}: 이미 추가된 프로젝트입니다`); await importWorktrees([v.root]); return v.root; }
   const where = h('input', { value: v.project.worktrees, spellcheck: false });
   const ok = await whenClosed(dialog(tr('프로젝트 추가'), [h('div.picked', {}, icon('folder'), h('span', {}, h('b', {}, folderName(v.root)), h('small', {}, v.root))), field(tr('worktree를 둘 폴더'), where)],
     { ok: tr('프로젝트 추가'), submit: async () => await register(v.root, { worktrees: where.value.trim() || null }) !== undefined }));
-  if (ok) toast(tr`${folderName(v.root)} 프로젝트를 추가했습니다`);
+  if (ok) { toast(tr`${folderName(v.root)} 프로젝트를 추가했습니다`); await importWorktrees([v.root]); }
   return ok && v ? v.root : null;
 }
 async function openFolder(path: string) {
@@ -98,7 +157,7 @@ async function cloneProject() {
   const folder = h('input', { spellcheck: false, oninput: () => { named = !!folder.value; follow(); } }), where = h('input', { spellcheck: false, oninput: () => { placed = !!where.value; } });
   const note = h('pre.clone-note', { role: 'status', hidden: true });
   const say = (t: string, bad?: boolean) => { note.hidden = !t; note.textContent = t; note.classList.toggle('bad', !!bad); };
-  const d = dialog(tr('URL에서 복제'), [field('Git URL', url), field(tr('상위 폴더'), h('div.row', {}, parent, h('button.btn', { type: 'button', onclick: async () => { const p = await invoke('pick_folder', { from: parent.value || null }).catch(fail); if (p) { parent.value = p; follow(); } } }, tr('폴더 선택')))),
+  const d = dialog(tr('URL에서 복제'), [field('Git URL', url), field(tr('상위 폴더'), h('div.row', {}, parent, h('button.btn', { type: 'button', onclick: async () => { const [p] = await pickFolders(parent.value || null, false); if (p) { parent.value = p; follow(); } } }, tr('폴더 선택')))),
     field(tr('폴더 이름'), folder), field(tr('worktree를 둘 폴더'), where), note], { ok: tr('복제'), submit: async (): Promise<boolean | void> => {
     if (busy) return false;
     if (!url.value.trim() || !place()) { say(tr('Git URL과 복제할 위치를 적어 주세요'), true); return false; }

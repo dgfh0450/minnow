@@ -2,6 +2,14 @@
 
 [한국어](CHANGELOG.md) | English
 
+## 0.14.0 (2026-12-31)
+
+- Each agent can have its own run command. Enter something like `ccc` instead of `claude` in Settings under Agents, and tabs you open from then on start with it. On a Mac, aliases and functions from your terminal work too. From the command line, use `minnow config claude-command ccc`.
+- Import worktrees made by other programs such as Orca. When you add a project, minnow finds the worktrees the repository already has and lets you pick. For a project you already added, right-click it and choose "Import existing worktrees". The folders aren't moved.
+- An imported worktree can be taken off the list without deleting its folder. Deleting one always warns that it was created outside minnow.
+- Adding a project and choosing the clone or worktree location now use a folder browser inside the app instead of the OS dialog. You can type a path, and add several projects at once.
+- When looking for repositories in your home folder, minnow no longer goes into Pictures, Music, Movies, or Library.
+
 ## 0.13.0 (2026-12-30)
 
 - Mac now downloads and installs updates in place, then reopens the window. The DMG is downloaded and the .app is replaced. Agents keep running meanwhile.

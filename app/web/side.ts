@@ -185,7 +185,7 @@ function hideProject(k: string) {
 function groupHead(g: SideGroupRow) {
   const fold = () => setOpt('folded', g.folded ? opts.folded.filter(k => k !== g.key) : [...opts.folded, g.key]);
   const more = (e: MouseEvent) => menu(e, [
-    [tr('새 작업'), () => newWork(g.key)], g.git && [tr('프로젝트 설정'), () => projectSettings(g.key)], [tr('폴더 열기'), () => invoke('open_outside', { target: g.key, reveal: false }).catch(fail)], '-',
+    [tr('새 작업'), () => newWork(g.key)], g.git && [tr('프로젝트 설정'), () => projectSettings(g.key)], g.git && [tr('기존 worktree 가져오기…'), () => importWorktrees([g.key], true)], [tr('폴더 열기'), () => invoke('open_outside', { target: g.key, reveal: false }).catch(fail)], '-',
     [tr('이 프로젝트만 보기'), () => setOpt('only', [g.key])], [tr('사이드바에서 숨기기'), () => hideProject(g.key)], !g.count && '-', !g.count && [tr('프로젝트 제거'), () => removeProject(g.key), '', true]]);
   const el = h('div.project', { 'data-key': g.key, onclick: fold, title: g.project ? g.key : '', oncontextmenu: g.project ? more : undefined }, g.project ? badge(g.label) : icon(g.folded ? 'right' : 'down'),
     h('span.name', {}, g.label), g.folded && g.calls && h('span.dot.needs_approval'), (g.folded || !g.project) && h('small', {}, String(g.count)),

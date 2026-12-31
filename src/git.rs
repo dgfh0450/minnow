@@ -48,7 +48,8 @@ pub fn current_branch(cwd: &Path) -> Option<String> {
     Some(b.trim().to_string()).filter(|b| !b.is_empty())
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Worktree {
     pub path: PathBuf,
     pub branch: Option<String>,
