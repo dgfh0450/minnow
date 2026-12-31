@@ -1675,6 +1675,53 @@ fn unlisted(d: &D, cwd: &Path) -> Result<Vec<git::Worktree>> {
     Ok(list)
 }
 
+/// worktree 폴더가 지워졌는지. 드라이브가 빠졌거나 읽지 못하는 것과 구별하려고 저장소와 상위 폴더가 있는지도 본다.
+fn deleted(x: &Space) -> bool {
+    let there = |p: Option<&Path>| p.is_some_and(Path::is_dir);
+    x.linked && !x.path.as_os_str().is_empty() && matches!(x.path.try_exists(), Ok(false)) && there(x.root.as_deref()) && there(x.path.parent())
+}
+
+/// minnow 밖에서 지운 worktree를 목록에서 뺀다. 도는 탭이 있으면 끊지 않고 표시만 한다.
+/// 잠깐 지웠다 다시 만드는 경우가 있어 두 번 이어서 없을 때만 뺀다. seen은 지난번에 없던 것이다.
+fn sweep(d: &D, seen: &mut Vec<String>) {
+    let list: Vec<Space> = d.lock().spaces.iter().filter(|x| x.linked).cloned().collect();
+    let missing: Vec<String> = list.iter().filter(|x| deleted(x)).map(|x| x.id.clone()).collect();
+    let back = list.iter().any(|x| x.gone && !missing.contains(&x.id));
+    let old = std::mem::replace(seen, missing);
+    let sure: Vec<&String> = seen.iter().filter(|id| old.contains(id)).collect();
+    if !back && !sure.iter().any(|id| list.iter().any(|x| x.id == **id && !x.gone)) && !list.iter().any(|x| x.gone) {
+        return;
+    }
+    let mut s = d.lock();
+    let mut changed = false;
+    for x in list {
+        let gone = sure.contains(&&x.id);
+        let busy = s.agents.iter().any(|a| a.info.space == x.id && (a.rt.is_some() || a.info.status == Status::Preparing));
+        if gone && !busy {
+            drop_space(d, &mut s, &x.id);
+            changed = true;
+        } else if let Ok(now) = s.find_space(&x.id)
+            && now.gone != gone
+        {
+            now.gone = gone;
+            changed = true;
+        }
+    }
+    drop(s);
+    if changed {
+        d.update(|_| ());
+    }
+}
+
+/// 작업 공간을 탭과 함께 목록에서 뺀다.
+fn drop_space(d: &D, s: &mut State, id: &str) {
+    let tabs: Vec<String> = s.agents.iter().filter(|a| a.info.space == id).map(|a| a.info.id.clone()).collect();
+    for a in &tabs {
+        s.drop_agent(&d.home, a);
+    }
+    s.spaces.retain(|x| x.id != id);
+}
+
 /// worktree의 에이전트와 터미널을 끝내고 폴더 전체를 지운다.
 fn remove_worktree(d: &D, from: Option<&str>, cwd: &Path, target: &str, force: bool) -> Result<Value> {
     if force && from.is_some() {
@@ -2149,6 +2196,16 @@ fn handle(d: &D, req: Request) -> Result<Value> {
             if from.is_some() {
                 bail!("{}", t!("사용자만 할 수 있음"));
             }
+            let x = d.lock().find_space(&space)?.clone();
+            if deleted(&x) {
+                // 폴더가 이미 없으면 남은 탭을 끝내고 뺀다.
+                let tabs: Vec<String> = d.lock().agents.iter().filter(|a| a.info.space == x.id && a.info.status.live()).map(|a| a.info.id.clone()).collect();
+                for a in tabs {
+                    let _ = stop(d, &a);
+                }
+                d.update(|s| drop_space(d, s, &x.id));
+                return Ok(Value::Null);
+            }
             d.update(|s| -> Result<()> {
                 let id = s.find_space(&space)?.id.clone();
                 if s.agents.iter().any(|a| a.info.space == id) {
@@ -2483,6 +2540,14 @@ pub fn run() -> Result<()> {
             thread::sleep(Duration::from_millis(200));
             ticker.tick();
             ticker.keep_awake(&mut awake, &mut retry);
+        }
+    });
+    let sweeper = d.clone();
+    thread::spawn(move || {
+        let mut seen = Vec::new();
+        loop {
+            thread::sleep(Duration::from_secs(3));
+            sweep(&sweeper, &mut seen);
         }
     });
     for conn in listener.incoming() {

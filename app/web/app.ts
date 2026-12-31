@@ -998,7 +998,14 @@ function editSpace(id: string, what: 'title' | 'memo') {
   input.select();
 }
 
+/** 폴더가 이미 지워진 worktree를 목록에서 뺀다. 도는 탭이 있으면 먼저 묻는다. */
+async function forgetGone(id: string) {
+  const running = st.agents.filter(a => a.space === id && live(a) && a.status !== 'sleeping').map(nameOf);
+  if (running.length && !await ask(tr('목록에서 지울까요?'), tr`폴더가 이미 지워졌습니다. 남은 탭을 끝내고 목록에서 뺍니다: ${running.join(', ')}`, tr('지우기'), true)) return;
+  await act('forget_space', { space: id });
+}
 async function removeWorktree(id: string) {
+  if (st.spaces.find(x => x.id === id)?.gone) return forgetGone(id);
   const x = st.spaces.find(x => x.id === id);
   if (!x) return;
   if (!x.linked) return toast(tr('원래 저장소나 일반 폴더는 지우지 않습니다'), true);
@@ -1034,7 +1041,7 @@ function spaceMenu(e: MouseEvent, id: string) {
     x.root && [tr('이 프로젝트에 새 작업'), () => newWork(projectKey(x)), keyName('N')], '-',
     [MAC ? tr('Finder에서 보기') : tr('파일 탐색기에서 보기'), () => invoke('open_outside', { target: x.path, reveal: false }).catch(fail)],
     copyItem(tr('경로'), x.path), copyItem(tr('이름'), x.title), copyItem(tr('브랜치 이름'), x.branch), copyItem('ID', x.id),
-    '-', x.adopted && [tr('목록에서만 빼기'), () => act('forget_space', { space: id })], x.linked ? [tr('worktree 삭제'), () => removeWorktree(id), '', true]
+    '-', x.adopted && !x.gone && [tr('목록에서만 빼기'), () => act('forget_space', { space: id })], x.gone ? [tr('목록에서 지우기'), () => forgetGone(id), '', true] : x.linked ? [tr('worktree 삭제'), () => removeWorktree(id), '', true]
       : [tr('목록에서 지우기'), () => act('forget_space', { space: id }), '', true],
   ]);
 }

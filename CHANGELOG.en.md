@@ -6,6 +6,7 @@
 
 - You can collect projects into groups in the left list. Choose "New group" from the add project button, then pick a name and projects. You can also drag a project onto a group, or right-click it and choose "Move to group". Groups can be collapsed and dragged into a different order. Deleting a group keeps its projects.
 - When you add a project, its original repository folder now appears in the list as the default workspace and opens right away, as in Orca. No new folder is made, and it uses the branch that is checked out. No agent starts by itself.
+- Worktrees deleted by Claude or in a terminal now disappear from the left list within seconds. If a tab is still running there, it isn't stopped and the card says "Folder deleted". Close the tab, or right-click the card and choose "Remove from list".
 - On a Mac, the refresh button and the panel button at the top right no longer overlap.
 - The agent starts right away in a new worktree, and the setup script runs in a setup tab next to it. To make it wait, turn on "Start the agent after the setup script finishes" in the project settings. Projects that already have a script keep waiting.
 - Removed the automatic install based on lock files. If you need a command such as `npm ci`, put it in the project's setup script. The `--install` option of `minnow project` is gone too.

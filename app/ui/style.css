@@ -116,6 +116,7 @@ svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; s
 .card > .more { position: absolute; right: 6px; top: 8px; opacity: 0; }
 .card.small > .more { top: 4px; }
 .card:hover > .more, .card > .more:focus-within { opacity: 1; }
+.card .gone-note { color: var(--alert); font-size: 11px; margin-top: 2px; }
 .card .facts { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .fill { min-width: 0; }
 .card .facts .fill, .agent .fill { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

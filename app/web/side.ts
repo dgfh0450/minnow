@@ -76,7 +76,7 @@ let lastOrder: string[] = [];
 interface SideList { key: string; label: string; spaces: Space[]; git?: boolean; project?: boolean; cluster?: string | undefined }
 /** 카드 하나와 묶음 하나에서 화면에 그리는 것. 바뀌었는지도 이것으로 안다. */
 interface Card {
-  id: string; title: string; on: boolean; attention: boolean; pin: boolean; muted: boolean; when: string | undefined; top: Status | undefined;
+  id: string; title: string; on: boolean; attention: boolean; gone: boolean; pin: boolean; muted: boolean; when: string | undefined; top: Status | undefined;
   memo: string | null | false; branch: string | false; from: string | null; issue: number | null | false;
   pr: { n: number; title: string; bad: boolean; state: string } | null | false; shells: number; shellMem: string | false;
   agents: { id: string; tab: Tab; cli: Cli; status: Status; name: string; line: [string, string]; model: string; mem: string | false; when: string; bold: boolean; on: boolean }[];
@@ -149,7 +149,7 @@ function drawSide() {
     calls: g.spaces.some(x => tabsOf(x.id).some(calls)), spaces: g.spaces.map((x): Card => {
       const tabs = tabsOf(x.id), agents = tabs.filter(a => a.tab === 'claude'), top = urgent(tabs), low = auxOf(x.id);
       const listed = opts.agents === 'full' ? [...agents, ...tabs.filter(a => a.tab !== 'claude'), ...(low ? [low] : [])] : agents;
-      return { id: x.id, title: x.title, on: x.id === st.space && !st.board, attention: tabs.some(a => (x.id !== st.space || marks[a.id]?.read === false) && unseen(a)), pin: opts.pinned.includes(x.id), muted: muted.includes(x.id),
+      return { id: x.id, title: x.title, on: x.id === st.space && !st.board, attention: tabs.some(a => (x.id !== st.space || marks[a.id]?.read === false) && unseen(a)), gone: x.gone, pin: opts.pinned.includes(x.id), muted: muted.includes(x.id),
         when: top && ago(Math.max(...tabs.map(a => a.since))), top: top?.status, memo: s.memo && x.memo, branch: s.branch && (x.branch || (x.root ? tr('분리된 HEAD') : x.path)),
         from: opts.group === 'project' ? null : project(x), issue: s.issue && x.issue,
         pr: s.pr && x.pr && { n: x.pr.number, title: x.pr.title, bad: x.pr.failed.length > 0 || x.pr.conflict, state: x.pr.state },
@@ -285,6 +285,7 @@ function card(x: Card, g: SideGroupRow) {
       small && links, h('span.when', {}, x.when || '')),
     h('span.more', {}, !second && [start, graph], iconButton('more', tr('더 보기'), e => spaceMenu(e, x.id), '.small')),
     second && h('div.facts', {}, h('span.fill', { title: facts }, facts), links, start, graph),
+    x.gone && h('div.gone-note', { title: tr('minnow 밖에서 폴더가 지워졌습니다. 탭을 모두 닫으면 목록에서 사라집니다.') }, tr('폴더가 지워짐')),
     !small && x.memo && h('div.memo', { title: x.memo }, x.memo),
     s.activity && x.agents.length > 0 && (rows ? h('div.rows', {}, x.agents.map(a => h(`button.agent${a.on ? '.on' : ''}${a.bold ? '.bold' : ''}`, { title: a.line.filter(Boolean).join(' - '), onclick: e => (a.tab === 'aux' ? (go(e), showAux()) : go(e, a.id)) },
       kind(a), h('span.fill', {}, h(`b.${a.status}.word`, {}, a.line[0]), a.line[1] && h('span', {}, ` - ${a.line[1]}`)), a.model && h('span.model', {}, a.model), a.mem && h('span.mem', { title: tr('하위 프로세스를 포함한 메모리') }, a.mem), h('span.ago', {}, a.when)))) : h('div.agents', {}, x.agents.map(kind))),

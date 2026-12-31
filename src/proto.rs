@@ -102,6 +102,9 @@ pub struct Space {
     /// 프로젝트의 기본 작업 공간(원래 폴더)인지. 탭이 없어도 목록에 남는다.
     #[serde(default)]
     pub kept: bool,
+    /// minnow 밖에서 폴더가 지워졌는데 도는 탭이 있어 남겨 둔 것인지.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
